@@ -8,6 +8,7 @@ import {
   ChangeReviewKind,
   CHANGE_REVIEW_TEXT_LIMITS,
   type ChangeReviewSaveInput,
+  ChangeReviewLink,
   ChangeReviewScreenChange,
   NonNegativeInt,
   TrimmedNonEmptyString,
@@ -30,6 +31,8 @@ export const SavedAgentPart = Schema.Struct({
   page: Schema.optionalKey(Schema.String),
   label: Schema.optionalKey(Schema.String),
   change: Schema.optionalKey(ChangeReviewScreenChange),
+  linkedFrom: Schema.optionalKey(Schema.Array(ChangeReviewLink)),
+  redirectsTo: Schema.optionalKey(Schema.String),
 });
 export type SavedAgentPart = typeof SavedAgentPart.Type;
 
@@ -221,6 +224,8 @@ export function materializeAgentReview(
           ...(part.page === undefined ? {} : { page: part.page }),
           ...(part.label === undefined ? {} : { label: part.label }),
           ...(part.change === undefined ? {} : { change: part.change }),
+          ...(part.linkedFrom === undefined ? {} : { linkedFrom: part.linkedFrom }),
+          ...(part.redirectsTo === undefined ? {} : { redirectsTo: part.redirectsTo }),
         },
       ];
     });
@@ -282,7 +287,31 @@ export function overLimitFields(input: ChangeReviewSaveInput): Array<string> {
       check(`${partAt}.after`, part.after, limits.after);
       check(`${partAt}.example`, part.example, limits.example);
       check(`${partAt}.label`, part.label, limits.label);
+      part.linkedFrom?.forEach((link, linkIndex) => {
+        check(`${partAt}.linkedFrom[${linkIndex}].where`, link.where, limits.where);
+        check(`${partAt}.linkedFrom[${linkIndex}].linkText`, link.linkText, limits.linkText);
+      });
     });
   });
   return over;
+}
+
+/** Pages must be paths like /pricing: the review shows them as routes, and a domain says nothing. */
+export function notPathPages(input: ChangeReviewSaveInput): Array<string> {
+  return input.changes.flatMap((change, changeIndex) =>
+    change.parts.flatMap((part, partIndex) => {
+      const at = `changes[${changeIndex}].parts[${partIndex}]`;
+      const pages: Array<[string, string | undefined]> = [
+        [`${at}.page`, part.page],
+        [`${at}.redirectsTo`, part.redirectsTo],
+        ...(part.linkedFrom ?? []).map((link, index): [string, string] => [
+          `${at}.linkedFrom[${index}].page`,
+          link.page,
+        ]),
+      ];
+      return pages.flatMap(([field, value]) =>
+        value === undefined || value.trim().startsWith("/") ? [] : [`${field} ("${value}")`],
+      );
+    }),
+  );
 }

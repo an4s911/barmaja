@@ -268,6 +268,14 @@ export function buildChangeRequestMessage(
     return [
       `### Change ${numberOf.get(change.id)}: ${plainText(change.title)}`,
       ...(paths.length === 0 ? [] : [`Files: ${paths.join(", ")}`]),
+      // The review hides this text under screenshots; the agent still needs it to know what was shown.
+      ...change.parts.flatMap((changePart) =>
+        changePart.beforeImage === undefined && changePart.afterImage === undefined
+          ? []
+          : [
+              `Screens (${plainText(changePart.title)}): before: ${plainText(changePart.before) || "nothing"}; after: ${plainText(changePart.after) || "nothing"}`,
+            ],
+      ),
     ];
   };
   const requested = steps.filter((change) => (session.requests[change.id] ?? "").trim().length > 0);
@@ -310,7 +318,7 @@ export function buildReviewRequestMessage(source: ChangeReviewSource, kind: "wri
   const save = `t3_change_review_save (source: "${source.key}")`;
   return kind === "write"
     ? // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
-      `Please write the change review for ${name}. It has no review yet. Read its changes with ${read}, then save them with ${save}, following that tool's instructions, including screenshots for visual changes.`
+      `Please write the change review for ${name}. It has no review yet. Read its changes with ${read}, then save them with ${save}, including screenshots for visual changes.`
     : // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
       `The code in ${name} changed since its change review was last saved. Read it with ${read}; it lists the edits no saved change describes. Describe those with ${save}: add them as new changes, or resend an existing change with its id if an edit belongs to it.`;
 }

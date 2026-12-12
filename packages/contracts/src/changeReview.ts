@@ -52,8 +52,22 @@ export const ChangeReviewImage = Schema.Struct({
   height: Schema.optionalKey(PositiveInt),
   /** The changed area the review marks and zooms into. */
   box: Schema.optionalKey(ChangeReviewBox),
+  /** Set when this is a screen recording, played with a player rather than shown as an image. */
+  clip: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ChangeReviewImage = typeof ChangeReviewImage.Type;
+
+/** A page that links to a new page, or still links to a deleted one. */
+export const ChangeReviewLink = Schema.Struct({
+  /** A path, like /pricing. */
+  page: Schema.String,
+  /** Where on that page the link is, like "footer". */
+  where: Schema.String,
+  linkText: Schema.optionalKey(Schema.String),
+  image: Schema.optionalKey(ChangeReviewImage),
+  imageDark: Schema.optionalKey(ChangeReviewImage),
+});
+export type ChangeReviewLink = typeof ChangeReviewLink.Type;
 
 export const ChangeReviewScreenChange = Schema.Literals(["added", "changed", "removed"]);
 export type ChangeReviewScreenChange = typeof ChangeReviewScreenChange.Type;
@@ -74,6 +88,10 @@ export const ChangeReviewPart = Schema.Struct({
   /** What changed on screen, like "3 cards". */
   label: Schema.optionalKey(Schema.String),
   change: Schema.optionalKey(ChangeReviewScreenChange),
+  /** For a new page, the pages linking to it; for a deleted page, those still linking to it. */
+  linkedFrom: Schema.optionalKey(Schema.Array(ChangeReviewLink)),
+  /** For a deleted page, the path its old links now go to. */
+  redirectsTo: Schema.optionalKey(Schema.String),
 });
 export type ChangeReviewPart = typeof ChangeReviewPart.Type;
 
@@ -273,7 +291,19 @@ export const CHANGE_REVIEW_TEXT_LIMITS = {
   example: 100,
   detail: 140,
   label: 30,
+  where: 30,
+  linkText: 60,
 } as const;
+
+export const ChangeReviewAgentLink = Schema.Struct({
+  page: AgentText(400),
+  where: AgentText(400),
+  linkText: Schema.optional(AgentText(400)),
+  screenshot: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
+  screenshotDark: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
+  box: Schema.optional(ChangeReviewBox),
+});
+export type ChangeReviewAgentLink = typeof ChangeReviewAgentLink.Type;
 
 /** One file a sub-change touched, with the new-file lines it changed when known. */
 export const ChangeReviewAgentFile = Schema.Struct({
@@ -303,6 +333,8 @@ export const ChangeReviewAgentPart = Schema.Struct({
   afterScreenshotDark: Schema.optional(AgentScreenshot),
   beforeBox: Schema.optional(ChangeReviewBox),
   afterBox: Schema.optional(ChangeReviewBox),
+  linkedFrom: Schema.optional(Schema.Array(ChangeReviewAgentLink).check(Schema.isMaxLength(6))),
+  redirectsTo: Schema.optional(AgentText(400)),
 });
 export type ChangeReviewAgentPart = typeof ChangeReviewAgentPart.Type;
 

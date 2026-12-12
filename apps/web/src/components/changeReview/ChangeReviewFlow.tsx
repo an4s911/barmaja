@@ -8,6 +8,7 @@ import type {
   ChangeReview,
   ChangeReviewChange,
   ChangeReviewImage,
+  ChangeReviewLink,
   ChangeReviewSource,
   EnvironmentId,
   ProjectId,
@@ -16,6 +17,7 @@ import type {
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowRightIcon,
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
@@ -24,13 +26,17 @@ import {
   InfoIcon,
   MessageSquareIcon,
   MoonIcon,
+  PauseIcon,
+  PlayIcon,
   SunIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import {
   createContext,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
+  type SyntheticEvent,
   use,
   useEffect,
   useEffectEvent,
@@ -885,6 +891,11 @@ function ChangeView({
               )}
             </h2>
           )}
+          {singlePage(changePart) === "added" && changePart.page !== undefined ? (
+            <code className="w-fit rounded-md border bg-foreground/5 px-2 py-1 font-mono text-sm">
+              {changePart.page}
+            </code>
+          ) : null}
           <ScreenshotStage part={changePart} />
           {showCode ? <PartCode review={review} part={changePart} defaultOpen /> : null}
         </section>
@@ -1132,14 +1143,22 @@ function PartCode({
   );
 }
 
-/** The agent's Before → After screenshots on a neutral stage, as whole pages or a close-up. */
+/** A new page has only an After capture; a deleted page only a Before one. */
+function singlePage(changePart: ChangeReviewPart): "added" | "removed" | null {
+  if (changePart.change === "added" && changePart.beforeImage === undefined) return "added";
+  if (changePart.change === "removed" && changePart.afterImage === undefined) return "removed";
+  return null;
+}
+
 function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   const gt = useGT();
   const appearance = useRenderedAppearance();
   const [view, setView] = useState<StageView>("whole");
   const [siteTheme, setSiteTheme] = useState<"light" | "dark" | null>(null);
   const hasDark =
-    changePart.beforeImageDark !== undefined || changePart.afterImageDark !== undefined;
+    changePart.beforeImageDark !== undefined ||
+    changePart.afterImageDark !== undefined ||
+    (changePart.linkedFrom ?? []).some((link) => link.imageDark !== undefined);
   const dark = hasDark && (siteTheme ?? appearance) === "dark";
   const before = useScreenshot(
     dark ? (changePart.beforeImageDark ?? changePart.beforeImage) : changePart.beforeImage,
@@ -1147,6 +1166,24 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   const after = useScreenshot(
     dark ? (changePart.afterImageDark ?? changePart.afterImage) : changePart.afterImage,
   );
+  const themeButton = hasDark ? (
+    <ThemeButton dark={dark} onToggle={() => setSiteTheme(dark ? "light" : "dark")} />
+  ) : null;
+  const single = singlePage(changePart);
+  if (single !== null) {
+    return (
+      <figure className="flex flex-col gap-4 rounded-xl bg-foreground/5 p-3.5 @xl:rounded-2xl @xl:px-6 @xl:pt-5 @xl:pb-6">
+        {themeButton === null ? null : <div className="flex justify-end">{themeButton}</div>}
+        <SingleShot
+          side={single === "added" ? "after" : "before"}
+          shot={single === "added" ? after : before}
+          page={changePart.page}
+          deleted={single === "removed"}
+        />
+        <PageLinks part={changePart} kind={single} dark={dark} />
+      </figure>
+    );
+  }
   const sizes = [before, after].flatMap((shot) => (shot.size === undefined ? [] : [shot.size]));
   // Phone captures sit side by side even in a narrow panel, so the pair stays in one view.
   const tall = sizes.length > 0 && sizes.every((size) => size.height > size.width * 1.2);
@@ -1187,34 +1224,7 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
         )}
         <span className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
           {caption.length > 0 ? <span>{caption}</span> : null}
-          <span className="inline-flex items-center gap-1.5">
-            <StageLine dashed />
-            <T>Before</T>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <StageLine />
-            <T>After</T>
-          </span>
-          {hasDark ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="compact"
-                    variant="outline"
-                    aria-label={gt`Switch screenshot theme`}
-                    onClick={() => setSiteTheme(dark ? "light" : "dark")}
-                  />
-                }
-              >
-                {dark ? <MoonIcon /> : <SunIcon />}
-                {dark ? <T>Dark</T> : <T>Light</T>}
-              </TooltipTrigger>
-              <TooltipPopup>
-                <T>Show the screenshots in the site’s light or dark theme</T>
-              </TooltipPopup>
-            </Tooltip>
-          ) : null}
+          {themeButton}
         </span>
       </div>
       <div
@@ -1242,6 +1252,27 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   );
 }
 
+function ThemeButton({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+  const gt = useGT();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label={dark ? gt`Screenshots: dark` : gt`Screenshots: light`}
+            onClick={onToggle}
+          />
+        }
+      >
+        {dark ? <MoonIcon /> : <SunIcon />}
+      </TooltipTrigger>
+      <TooltipPopup>{dark ? <T>Dark</T> : <T>Light</T>}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 function useScreenshot(image: ChangeReviewImage | undefined) {
   const environmentId = use(ReviewEnvironment);
   const resource =
@@ -1250,6 +1281,8 @@ function useScreenshot(image: ChangeReviewImage | undefined) {
       : ({ _tag: "attachment", attachmentId: image.attachmentId, disposition: "inline" } as const);
   const url = useAssetUrlState(environmentId, resource);
   const refresh = useAssetUrlRefresh(environmentId, resource);
+  // Recordings carry no size until the browser reads them.
+  const [measured, setMeasured] = useState<{ id: string; size: ImageSize } | null>(null);
   const stored =
     image?.width !== undefined && image.height !== undefined
       ? { width: image.width, height: image.height }
@@ -1258,11 +1291,74 @@ function useScreenshot(image: ChangeReviewImage | undefined) {
     image,
     url,
     refresh,
-    size: stored ?? (url._tag === "Success" ? url.imageDimensions : undefined),
+    size:
+      stored ??
+      (url._tag === "Success" ? url.imageDimensions : undefined) ??
+      (measured !== null && measured.id === image?.attachmentId ? measured.size : undefined),
+    measure: (size: ImageSize) => {
+      if (image !== undefined) setMeasured({ id: image.attachmentId, size });
+    },
   };
 }
 
 type Shot = ReturnType<typeof useScreenshot>;
+
+function useClip() {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [time, setTime] = useState({ current: 0, duration: 0 });
+  const read = (video: HTMLVideoElement) =>
+    setTime({
+      current: video.currentTime,
+      duration: Number.isFinite(video.duration) ? video.duration : 0,
+    });
+  return {
+    ref,
+    paused,
+    time,
+    events: {
+      onPlay: () => setPaused(false),
+      onPause: () => setPaused(true),
+      onTimeUpdate: (event: SyntheticEvent<HTMLVideoElement>) => read(event.currentTarget),
+      onDurationChange: (event: SyntheticEvent<HTMLVideoElement>) => read(event.currentTarget),
+    },
+    toggle: () => {
+      const video = ref.current;
+      if (video === null) return;
+      if (video.paused) void video.play().catch(() => undefined);
+      else video.pause();
+    },
+  };
+}
+
+type Clip = ReturnType<typeof useClip>;
+
+/** Play or pause, how far the recording is, and how long it runs. */
+function ClipControls({ clip }: { clip: Clip }) {
+  const gt = useGT();
+  const { current, duration } = clip.time;
+  return (
+    <div className="flex items-center gap-3">
+      <Button
+        size="icon-sm-pill"
+        variant="outline"
+        aria-label={clip.paused ? gt`Play` : gt`Pause`}
+        onClick={clip.toggle}
+      >
+        {clip.paused ? <PlayIcon /> : <PauseIcon />}
+      </Button>
+      <span className="h-1 flex-1 overflow-hidden rounded-full bg-foreground/15">
+        <span
+          className="block h-full rounded-full bg-foreground/70"
+          style={{ width: percent(duration > 0 ? current / duration : 0) }}
+        />
+      </span>
+      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+        {duration > 0 ? `${duration.toFixed(2)} s` : ""}
+      </span>
+    </div>
+  );
+}
 
 function StageLine({ dashed = false }: { dashed?: boolean }) {
   return (
@@ -1286,8 +1382,7 @@ function StageColumn({
   closeUp: boolean;
   page: string | undefined;
 }) {
-  const dashed = side === "before";
-  const empty = side === "before" ? <T>Nothing here before</T> : <T>Removed</T>;
+  const clip = useClip();
   // A side without its own box marks the same area as the other side: both show one page.
   const box =
     shot.image?.box ?? (otherBox !== undefined && otherBox.height > 0 ? otherBox : undefined);
@@ -1301,60 +1396,242 @@ function StageColumn({
       style={fitHeight(area ?? (closeUp ? undefined : shot.size))}
     >
       <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
-        <StageLine dashed={dashed} />
+        <StageLine dashed={side === "before"} />
         {side === "before" ? <T>Before</T> : <T>After</T>}
       </span>
-      <div className="rounded-lg shadow-md">
-        <div className="overflow-hidden rounded-lg border bg-background">
-          {closeUp ? null : (
-            <div aria-hidden className="flex h-6 items-center gap-1 border-b bg-muted px-2">
-              <span className="size-1.5 rounded-full bg-foreground/20" />
-              <span className="size-1.5 rounded-full bg-foreground/20" />
-              <span className="size-1.5 rounded-full bg-foreground/20" />
-              {page !== undefined && page.length > 0 ? (
-                <span className="ms-2 min-w-0 flex-1 truncate rounded-sm bg-background px-1.5 font-mono text-xs leading-4 text-muted-foreground">
-                  {page}
-                </span>
-              ) : null}
-            </div>
-          )}
-          {shot.image === undefined || (closeUp && area === undefined) ? (
-            <div className={cn("grid place-items-center p-6", closeUp ? "h-40" : "min-h-40")}>
-              <span className="grid min-h-14 w-full max-w-72 place-items-center rounded-xl border-2 border-dashed border-destructive px-4 text-center text-sm text-muted-foreground">
-                {empty}
+      <ShotFrame
+        side={side}
+        shot={shot}
+        box={box}
+        area={area}
+        closeUp={closeUp}
+        page={page}
+        clip={clip}
+      />
+      {shot.image?.clip === true && !(closeUp && area === undefined) ? (
+        <ClipControls clip={clip} />
+      ) : null}
+    </div>
+  );
+}
+
+/** A capture framed like a browser window; a close-up drops the frame and shows only the area. */
+function ShotFrame({
+  side,
+  shot,
+  box,
+  area,
+  closeUp = false,
+  page,
+  clip,
+  tag,
+}: {
+  side: "before" | "after";
+  shot: Shot;
+  box: ChangeReviewBox | undefined;
+  area?: ChangeReviewBox | undefined;
+  closeUp?: boolean;
+  page: string | undefined;
+  clip?: Clip;
+  tag?: ReactNode;
+}) {
+  const empty = side === "before" ? <T>Nothing here before</T> : <T>Removed</T>;
+  return (
+    <div className="relative rounded-lg shadow-md">
+      {tag === undefined ? null : (
+        <span className="absolute -top-2 end-3 z-10 rounded-md bg-destructive px-2 py-0.5 text-xs font-semibold text-white">
+          {tag}
+        </span>
+      )}
+      <div className="overflow-hidden rounded-lg border bg-background">
+        {closeUp ? null : (
+          <div aria-hidden className="flex h-6 items-center gap-1 border-b bg-muted px-2">
+            <span className="size-1.5 rounded-full bg-foreground/20" />
+            <span className="size-1.5 rounded-full bg-foreground/20" />
+            <span className="size-1.5 rounded-full bg-foreground/20" />
+            {page !== undefined && page.length > 0 ? (
+              <span className="ms-2 min-w-0 flex-1 truncate rounded-sm bg-background px-1.5 font-mono text-xs leading-4 text-muted-foreground">
+                {page}
               </span>
-            </div>
-          ) : area !== undefined && box !== undefined && shot.size !== undefined ? (
-            <div
-              className="relative overflow-hidden"
-              style={{ aspectRatio: `${area.width} / ${area.height}` }}
-            >
-              <Screenshot
-                shot={shot}
-                image={shot.image}
-                className="absolute max-w-none"
-                style={{
-                  width: percent(shot.size.width / area.width),
-                  left: percent(-area.x / area.width),
-                  top: percent(-area.y / area.height),
-                }}
-              />
-              <Marker
-                side={side}
-                box={{ ...box, x: box.x - area.x, y: box.y - area.y }}
-                size={area}
-              />
-            </div>
-          ) : (
-            <div className="relative">
-              <Screenshot shot={shot} image={shot.image} className="block h-auto w-full" />
-              {box !== undefined && shot.size !== undefined ? (
-                <Marker side={side} box={box} size={shot.size} />
-              ) : null}
-            </div>
-          )}
-        </div>
+            ) : null}
+          </div>
+        )}
+        {shot.image === undefined || (closeUp && area === undefined) ? (
+          <div className={cn("grid place-items-center p-6", closeUp ? "h-40" : "min-h-40")}>
+            <span className="grid min-h-14 w-full max-w-72 place-items-center rounded-xl border-2 border-dashed border-destructive px-4 text-center text-sm text-muted-foreground">
+              {empty}
+            </span>
+          </div>
+        ) : area !== undefined && box !== undefined && shot.size !== undefined ? (
+          <div
+            className="relative overflow-hidden"
+            style={{ aspectRatio: `${area.width} / ${area.height}` }}
+          >
+            <Screenshot
+              shot={shot}
+              image={shot.image}
+              clip={clip}
+              className="absolute max-w-none"
+              style={{
+                width: percent(shot.size.width / area.width),
+                left: percent(-area.x / area.width),
+                top: percent(-area.y / area.height),
+              }}
+            />
+            <Marker
+              side={side}
+              box={{ ...box, x: box.x - area.x, y: box.y - area.y }}
+              size={area}
+            />
+          </div>
+        ) : (
+          <div className="relative">
+            <Screenshot
+              shot={shot}
+              image={shot.image}
+              clip={clip}
+              className="block h-auto w-full"
+            />
+            {box !== undefined && shot.size !== undefined ? (
+              <Marker side={side} box={box} size={shot.size} />
+            ) : null}
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** A new or deleted page: one capture, with the deleted one tagged. */
+function SingleShot({
+  side,
+  shot,
+  page,
+  deleted,
+}: {
+  side: "before" | "after";
+  shot: Shot;
+  page: string | undefined;
+  deleted: boolean;
+}) {
+  const clip = useClip();
+  return (
+    <div
+      className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-2.5"
+      style={fitHeight(shot.size)}
+    >
+      <ShotFrame
+        side={side}
+        shot={shot}
+        box={shot.image?.box}
+        page={page}
+        clip={clip}
+        {...(deleted ? { tag: <T>Deleted</T> } : {})}
+      />
+      {shot.image?.clip === true ? <ClipControls clip={clip} /> : null}
+    </div>
+  );
+}
+
+/** Where a new page is linked from, or what is left of a deleted page's links and where they go. */
+function PageLinks({
+  part: changePart,
+  kind,
+  dark,
+}: {
+  part: ChangeReviewPart;
+  kind: "added" | "removed";
+  dark: boolean;
+}) {
+  const links = changePart.linkedFrom;
+  const chips =
+    links === undefined || links.length === 0 ? null : (
+      <span className="flex flex-wrap gap-2">
+        {links.map((link) => (
+          <LinkChip key={`${link.page}:${link.where}`} link={link} dark={dark} />
+        ))}
+      </span>
+    );
+  if (kind === "added") {
+    if (chips === null) return null;
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+        <span className="font-medium">
+          <T>Linked from</T>
+        </span>
+        {chips}
+      </div>
+    );
+  }
+  if (links === undefined && changePart.redirectsTo === undefined) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-sm">
+      {links === undefined ? null : chips === null ? (
+        <span className="inline-flex items-center gap-1.5">
+          <CheckIcon className="size-4 text-success-foreground" />
+          <T>No links left pointing here</T>
+        </span>
+      ) : (
+        <span className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 font-medium text-warning-foreground">
+            <TriangleAlertIcon className="size-4" />
+            <T>Still linked from</T>
+          </span>
+          {chips}
+        </span>
+      )}
+      {changePart.redirectsTo === undefined ? null : (
+        <span className="text-muted-foreground">
+          <T>
+            Redirects to{" "}
+            <Var>
+              <code className="font-mono text-foreground">{changePart.redirectsTo}</code>
+            </Var>
+          </T>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function LinkChip({ link, dark }: { link: ChangeReviewLink; dark: boolean }) {
+  const label = (
+    <>
+      <code className="font-mono text-xs">{link.page}</code>
+      <span className="text-muted-foreground">{link.where}</span>
+    </>
+  );
+  const chipClass =
+    "inline-flex items-center gap-2 rounded-lg border bg-background px-3 py-1.5 text-sm";
+  if (link.image === undefined && link.linkText === undefined) {
+    return <span className={chipClass}>{label}</span>;
+  }
+  return (
+    <Popover>
+      <PopoverTrigger openOnHover render={<button type="button" className={chipClass} />}>
+        {label}
+      </PopoverTrigger>
+      <PopoverPopup side="top" className="w-96">
+        <LinkPreview link={link} dark={dark} />
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function LinkPreview({ link, dark }: { link: ChangeReviewLink; dark: boolean }) {
+  const shot = useScreenshot(dark ? (link.imageDark ?? link.image) : link.image);
+  return (
+    <div className="flex flex-col gap-2.5">
+      {link.linkText === undefined ? null : (
+        <p className="text-sm">
+          <T>
+            Link text: “<Var>{link.linkText}</Var>”
+          </T>
+        </p>
+      )}
+      {shot.image === undefined ? null : (
+        <ShotFrame side="after" shot={shot} box={shot.image.box} page={link.page} />
+      )}
     </div>
   );
 }
@@ -1407,11 +1684,13 @@ function Marker({
 function Screenshot({
   shot,
   image,
+  clip,
   className,
   style,
 }: {
   shot: Shot;
   image: ChangeReviewImage;
+  clip?: Clip | undefined;
   className: string;
   style?: CSSProperties;
 }) {
@@ -1430,6 +1709,36 @@ function Screenshot({
       </div>
     );
   }
+  const onError = () => {
+    setFailedUrl(url.url);
+    // A signed URL expires; mint a fresh one once before giving up.
+    if (retried) return;
+    setRetried(true);
+    void shot.refresh().catch(() => undefined);
+  };
+  if (image.clip === true) {
+    return (
+      <video
+        ref={clip?.ref}
+        src={url.url}
+        aria-label={image.alt}
+        autoPlay
+        muted
+        loop
+        playsInline
+        className={className}
+        style={style}
+        onLoadedMetadata={(event) => {
+          const video = event.currentTarget;
+          if (video.videoWidth > 0) {
+            shot.measure({ width: video.videoWidth, height: video.videoHeight });
+          }
+        }}
+        onError={onError}
+        {...clip?.events}
+      />
+    );
+  }
   return (
     <a href={url.url} target="_blank" rel="noreferrer">
       <img
@@ -1440,13 +1749,7 @@ function Screenshot({
         loading="lazy"
         className={className}
         style={style}
-        onError={() => {
-          setFailedUrl(url.url);
-          // A signed URL expires; mint a fresh one once before giving up.
-          if (retried) return;
-          setRetried(true);
-          void shot.refresh().catch(() => undefined);
-        }}
+        onError={onError}
       />
     </a>
   );

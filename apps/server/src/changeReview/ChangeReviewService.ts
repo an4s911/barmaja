@@ -4,6 +4,7 @@ import {
   type ChangeReviewBox,
   ChangeReviewError,
   type ChangeReviewFile,
+  type ChangeReviewLink,
   type ChangeReviewProgressInput,
   type ChangeReviewProjectState,
   type ChangeReviewPullRequestInput,
@@ -41,6 +42,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
   applyAgentSave,
   materializeAgentReview,
+  notPathPages,
   overLimitFields,
   type ResolvedAgentChange,
   type SavedAgentPart,
@@ -657,6 +659,12 @@ const make = Effect.gen(function* () {
           `Nothing was saved. Shorten these and save again: ${over.join("; ")}.`,
         );
       }
+      const notPaths = notPathPages(input.review);
+      if (notPaths.length > 0) {
+        return yield* failure(
+          `Nothing was saved. Give these as a path only, like /pricing, without the domain: ${notPaths.join("; ")}.`,
+        );
+      }
       const checkout = yield* threadCheckout(input.threadId);
       const projectId = checkout.projectId;
       const target =
@@ -700,6 +708,23 @@ const make = Effect.gen(function* () {
             `After, dark theme: ${title}`,
             part.afterBox,
           );
+          const linkedFrom: Array<ChangeReviewLink> = [];
+          for (const link of part.linkedFrom ?? []) {
+            const where = link.where.trim();
+            const image = yield* shot(link.screenshot, `Link on ${link.page.trim()}`, link.box);
+            const imageDark = yield* shot(
+              link.screenshotDark,
+              `Link on ${link.page.trim()}, dark theme`,
+              link.box,
+            );
+            linkedFrom.push({
+              page: link.page.trim(),
+              where,
+              ...(link.linkText?.trim() ? { linkText: link.linkText.trim() } : {}),
+              ...(image === undefined ? {} : { image }),
+              ...(imageDark === undefined ? {} : { imageDark }),
+            });
+          }
           parts.push({
             title,
             before: part.before.trim(),
@@ -716,6 +741,8 @@ const make = Effect.gen(function* () {
             ...(part.page?.trim() ? { page: part.page.trim() } : {}),
             ...(part.label?.trim() ? { label: part.label.trim() } : {}),
             ...(part.change === undefined ? {} : { change: part.change }),
+            ...(part.linkedFrom === undefined ? {} : { linkedFrom }),
+            ...(part.redirectsTo?.trim() ? { redirectsTo: part.redirectsTo.trim() } : {}),
           });
         }
         resolved.push({ ...change, parts });

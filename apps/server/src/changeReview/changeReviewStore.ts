@@ -23,6 +23,7 @@ import { createAttachmentId } from "../attachmentStore.ts";
 import { SavedAgentReview } from "./agentReview.ts";
 
 const SCREENSHOT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const CLIP_EXTENSIONS = new Set([".mp4", ".webm"]);
 
 /** Barmaja: what one source of a project's change review keeps between visits. */
 export const StoredSource = Schema.Struct({
@@ -119,8 +120,11 @@ export const copyScreenshot = Effect.fn("ChangeReviewStore.copyScreenshot")(func
   if (source === undefined) {
     return yield* failure(`Give an absolute path for the screenshot ${input.file}.`);
   }
-  if (!SCREENSHOT_EXTENSIONS.has(extension)) {
-    return yield* failure(`The screenshot ${input.file} must be a PNG, JPEG, WebP or GIF file.`);
+  const clip = CLIP_EXTENSIONS.has(extension);
+  if (!SCREENSHOT_EXTENSIONS.has(extension) && !clip) {
+    return yield* failure(
+      `The screenshot ${input.file} must be a PNG, JPEG, WebP or GIF image, or an MP4 or WebM recording.`,
+    );
   }
   const info = yield* fileSystem
     .stat(source)
@@ -128,16 +132,19 @@ export const copyScreenshot = Effect.fn("ChangeReviewStore.copyScreenshot")(func
   if (info.type !== "File" || Number(info.size) > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
     return yield* failure(`The screenshot ${input.file} must be a file under 10 MB.`);
   }
-  const header = yield* fileSystem.open(source).pipe(
-    Effect.flatMap((file) => file.readAlloc(IMAGE_DIMENSIONS_HEADER_BYTES)),
-    Effect.scoped,
-    Effect.option,
-  );
+  const header = clip
+    ? Option.none()
+    : yield* fileSystem.open(source).pipe(
+        Effect.flatMap((file) => file.readAlloc(IMAGE_DIMENSIONS_HEADER_BYTES)),
+        Effect.scoped,
+        Effect.option,
+      );
   const size = Option.flatten(header).pipe(
     Option.flatMap((bytes) => Option.fromNullishOr(readImageDimensions(bytes))),
     Option.getOrNull,
   );
-  const attachmentId = createAttachmentId(input.threadId);
+  // Only image ids resolve without a suffix; a recording keeps its extension in its id.
+  const attachmentId = createAttachmentId(input.threadId, clip ? extension.slice(1) : undefined);
   if (attachmentId === null) return yield* failure("The screenshot could not be stored.");
   yield* fileSystem
     .makeDirectory(input.attachmentsDir, { recursive: true })
@@ -156,5 +163,6 @@ export const copyScreenshot = Effect.fn("ChangeReviewStore.copyScreenshot")(func
     alt: input.alt,
     ...(size === null ? {} : { width: size.width, height: size.height }),
     ...(input.box === undefined ? {} : { box: input.box }),
+    ...(clip ? { clip: true as const } : {}),
   } satisfies ChangeReviewImage;
 });
