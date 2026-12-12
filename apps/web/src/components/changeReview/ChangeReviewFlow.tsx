@@ -24,6 +24,7 @@ import {
   CodeIcon,
   EllipsisIcon,
   FlagIcon,
+  ImageIcon,
   InfoIcon,
   MessageSquareIcon,
   MoonIcon,
@@ -1596,7 +1597,7 @@ function PageLinks({
   const links = changePart.linkedFrom;
   const chips =
     links === undefined || links.length === 0 ? null : (
-      <span className="flex flex-wrap gap-2">
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {links.map((link) => (
           <LinkChip key={`${link.page}:${link.where}`} link={link} dark={dark} />
         ))}
@@ -1644,22 +1645,33 @@ function PageLinks({
   );
 }
 
+/** "/settings · list row": a chip with a hover preview, or plain muted text when there is none. */
 function LinkChip({ link, dark }: { link: ChangeReviewLink; dark: boolean }) {
-  const label = (
-    <>
+  const phrase = (
+    <span>
       <code className="font-mono text-xs">{link.page}</code>
-      <span className="text-muted-foreground">{link.where}</span>
-    </>
+      {" · "}
+      {link.where}
+    </span>
   );
-  const chipClass =
-    "inline-flex items-center gap-2 rounded-lg border bg-background px-3 py-1.5 text-sm";
   if (link.image === undefined && link.linkText === undefined) {
-    return <span className={chipClass}>{label}</span>;
+    return <span className="text-muted-foreground">{phrase}</span>;
   }
   return (
     <Popover>
-      <PopoverTrigger openOnHover render={<button type="button" className={chipClass} />}>
-        {label}
+      <PopoverTrigger
+        openOnHover
+        render={
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-sm hover:bg-accent"
+          />
+        }
+      >
+        {link.image === undefined ? null : (
+          <ImageIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
+        {phrase}
       </PopoverTrigger>
       <PopoverPopup side="top" className="w-96">
         <LinkPreview link={link} dark={dark} />
