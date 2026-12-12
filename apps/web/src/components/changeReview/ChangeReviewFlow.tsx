@@ -962,7 +962,7 @@ function StepRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-t py-4">
+    <div className="flex flex-col gap-3 py-4">
       <div className="flex items-baseline gap-2 font-medium">
         <PartNumber number={number} />
         {title}
