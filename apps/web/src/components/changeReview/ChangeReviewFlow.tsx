@@ -10,6 +10,7 @@ import type {
   ChangeReviewImage,
   ChangeReviewLink,
   ChangeReviewSource,
+  ChangeReviewTerm,
   EnvironmentId,
   ProjectId,
   ScopedThreadRef,
@@ -34,6 +35,7 @@ import {
 } from "lucide-react";
 import {
   createContext,
+  Fragment,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
@@ -86,6 +88,7 @@ import {
   type ReviewStep,
   reviewSteps,
   splitMarkedText,
+  splitTerms,
   stepHasUncommitted,
   viewKey,
   visit,
@@ -673,24 +676,56 @@ function stepTitle(step: ReviewStep, gt: ReturnType<typeof useGT>) {
 }
 
 /** Model text with its «marked» on-screen names set apart; rendered as text, never as HTML. */
-function Marked({ text }: { text: string }) {
+function Marked({
+  text,
+  terms = [],
+}: {
+  text: string;
+  terms?: ReadonlyArray<ChangeReviewTerm> | undefined;
+}) {
   // One inline box, so a flex-column parent lays the runs out as text rather than as rows.
   return (
     <span>
-      {splitMarkedText(text).map((run, runIndex) =>
-        run.marked ? (
+      {splitMarkedText(text).map((run, runIndex) => {
+        const content = <WithTerms text={run.text} terms={terms} />;
+        return run.marked ? (
           <span
             // oxlint-disable-next-line react/no-array-index-key -- runs come from one fixed string
             key={runIndex}
             className="inline rounded-sm bg-foreground/6 px-1 box-decoration-clone"
           >
-            {run.text}
+            {content}
           </span>
         ) : (
-          run.text
-        ),
-      )}
+          // oxlint-disable-next-line react/no-array-index-key -- runs come from one fixed string
+          <Fragment key={runIndex}>{content}</Fragment>
+        );
+      })}
     </span>
+  );
+}
+
+/** Project terms get a dotted underline and say what they are on hover. */
+function WithTerms({ text, terms }: { text: string; terms: ReadonlyArray<ChangeReviewTerm> }) {
+  const pieces = splitTerms(text, terms);
+  if (pieces.length === 1 && pieces[0]?.term === undefined) return text;
+  return pieces.map((piece, index) =>
+    piece.term === undefined ? (
+      // oxlint-disable-next-line react/no-array-index-key -- pieces come from one fixed string
+      <Fragment key={index}>{piece.text}</Fragment>
+    ) : (
+      // oxlint-disable-next-line react/no-array-index-key -- pieces come from one fixed string
+      <Tooltip key={index}>
+        <TooltipTrigger
+          render={
+            <span className="cursor-help underline decoration-muted-foreground decoration-dotted underline-offset-4" />
+          }
+        >
+          {piece.text}
+        </TooltipTrigger>
+        <TooltipPopup>{piece.term.meaning}</TooltipPopup>
+      </Tooltip>
+    ),
   );
 }
 
@@ -822,18 +857,18 @@ function ChangeView({
           </span>
         </div>
         <h1 className="text-balance text-2xl font-semibold tracking-tight @xl:text-3xl">
-          <Marked text={stepTitle(change, gt)} />
+          <Marked text={stepTitle(change, gt)} terms={change.terms} />
         </h1>
         {change.why.length > 0 && visualOnly ? (
           <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
-            <Marked text={change.why.replace(/^why:\s*/i, "")} />
+            <Marked text={change.why.replace(/^why:\s*/i, "")} terms={change.terms} />
           </p>
         ) : change.why.length > 0 ? (
           <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
             <T>
               Why:{" "}
               <Var>
-                <Marked text={change.why.replace(/^why:\s*/i, "")} />
+                <Marked text={change.why.replace(/^why:\s*/i, "")} terms={change.terms} />
               </Var>
             </T>
           </p>

@@ -12,6 +12,7 @@ import {
   partCodeBlocks,
   plainText,
   splitMarkedText,
+  splitTerms,
   MINOR_STEP_ID,
   reviewSteps,
   viewKey,
@@ -155,6 +156,19 @@ const source: ChangeReviewSource = {
   unviewed: 2,
   approved: false,
 };
+
+describe("splitTerms", () => {
+  it("matches whole terms in any case, longest first, and leaves the rest as text", () => {
+    const owes = { term: "Owes", meaning: "who owes you money" };
+    const owesTab = { term: "Owes tab", meaning: "the bar button" };
+    expect(splitTerms("Hold the owes tab; Owesome stays plain.", [owes, owesTab])).toEqual([
+      { text: "Hold the " },
+      { text: "owes tab", term: owesTab },
+      { text: "; Owesome stays plain." },
+    ]);
+    expect(splitTerms("Nothing here", [])).toEqual([{ text: "Nothing here" }]);
+  });
+});
 
 describe("buildChangeRequestMessage", () => {
   it("lists requests, then comments, then the overall note", () => {

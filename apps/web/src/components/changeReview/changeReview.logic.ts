@@ -6,6 +6,7 @@ import {
   type ChangeReviewPart,
   type ChangeReviewProgress,
   type ChangeReviewSource,
+  type ChangeReviewTerm,
   EMPTY_CHANGE_REVIEW_PROGRESS,
 } from "@t3tools/contracts";
 
@@ -321,4 +322,32 @@ export function buildReviewRequestMessage(source: ChangeReviewSource, kind: "wri
       `Please write the change review for ${name}. It has no review yet. Read its changes with ${read}, then save them with ${save}, including screenshots for visual changes.`
     : // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
       `The code in ${name} changed since its change review was last saved. Read it with ${read}; it lists the edits no saved change describes. Describe those with ${save}: add them as new changes, or resend an existing change with its id if an edit belongs to it.`;
+}
+
+/** Splits text at the review's project terms, matching whole words regardless of case. */
+export function splitTerms(
+  text: string,
+  terms: ReadonlyArray<ChangeReviewTerm>,
+): Array<{ text: string; term?: ChangeReviewTerm }> {
+  const usable = terms.filter((term) => term.term.trim().length > 0);
+  if (usable.length === 0) return [{ text }];
+  const byName = new Map(usable.map((term) => [term.term.toLowerCase(), term]));
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}])(${[...byName.keys()]
+      .toSorted((a, b) => b.length - a.length)
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("|")})(?![\\p{L}\\p{N}])`,
+    "giu",
+  );
+  const pieces: Array<{ text: string; term?: ChangeReviewTerm }> = [];
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    const term = byName.get(match[0].toLowerCase());
+    if (term === undefined) continue;
+    if (match.index > last) pieces.push({ text: text.slice(last, match.index) });
+    pieces.push({ text: match[0], term });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length || pieces.length === 0) pieces.push({ text: text.slice(last) });
+  return pieces;
 }

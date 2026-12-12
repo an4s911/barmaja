@@ -95,6 +95,13 @@ export const ChangeReviewPart = Schema.Struct({
 });
 export type ChangeReviewPart = typeof ChangeReviewPart.Type;
 
+/** A project-specific word in a change's title or why, and what it is. */
+export const ChangeReviewTerm = Schema.Struct({
+  term: TrimmedNonEmptyString,
+  meaning: Schema.String,
+});
+export type ChangeReviewTerm = typeof ChangeReviewTerm.Type;
+
 export const ChangeReviewChange = Schema.Struct({
   id: TrimmedNonEmptyString,
   kind: ChangeReviewKind,
@@ -103,6 +110,7 @@ export const ChangeReviewChange = Schema.Struct({
   title: TrimmedNonEmptyString,
   why: Schema.String,
   details: Schema.Array(Schema.String),
+  terms: Schema.optionalKey(Schema.Array(ChangeReviewTerm)),
   parts: Schema.Array(ChangeReviewPart),
   /** Set once the agent has replaced this change after first saving it. */
   updates: Schema.optionalKey(Schema.Struct({ count: NonNegativeInt, lastAt: Schema.String })),
@@ -293,6 +301,8 @@ export const CHANGE_REVIEW_TEXT_LIMITS = {
   label: 30,
   where: 30,
   linkText: 60,
+  term: 40,
+  meaning: 140,
 } as const;
 
 export const ChangeReviewAgentLink = Schema.Struct({
@@ -345,6 +355,14 @@ export const ChangeReviewAgentChange = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
   why: AgentText(2000),
   details: Schema.optional(Schema.Array(AgentText(1000)).check(Schema.isMaxLength(5))),
+  terms: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        term: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+        meaning: AgentText(1000),
+      }),
+    ).check(Schema.isMaxLength(8)),
+  ),
   parts: Schema.Array(ChangeReviewAgentPart).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
 });
 export type ChangeReviewAgentChange = typeof ChangeReviewAgentChange.Type;

@@ -10,6 +10,7 @@ import {
   type ChangeReviewSaveInput,
   ChangeReviewLink,
   ChangeReviewScreenChange,
+  ChangeReviewTerm,
   NonNegativeInt,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -43,6 +44,7 @@ export const SavedAgentChange = Schema.Struct({
   title: TrimmedNonEmptyString,
   why: Schema.String,
   details: Schema.Array(Schema.String),
+  terms: Schema.optionalKey(Schema.Array(ChangeReviewTerm)),
   parts: Schema.Array(SavedAgentPart),
   createdAt: Schema.String,
   updatedAt: Schema.String,
@@ -108,6 +110,14 @@ export function applyAgentSave(
       title: change.title.trim(),
       why: change.why.trim(),
       details: (change.details ?? []).map((detail) => detail.trim()).filter((detail) => detail),
+      ...(change.terms === undefined || change.terms.length === 0
+        ? {}
+        : {
+            terms: change.terms.map((term) => ({
+              term: term.term.trim(),
+              meaning: term.meaning.trim(),
+            })),
+          }),
       parts: change.parts,
     };
     const index = change.id === undefined ? -1 : changes.findIndex((item) => item.id === change.id);
@@ -237,6 +247,7 @@ export function materializeAgentReview(
       title: change.title,
       why: change.why,
       details: change.details,
+      ...(change.terms === undefined ? {} : { terms: change.terms }),
       ...(change.updateCount > 0
         ? { updates: { count: change.updateCount, lastAt: change.updatedAt } }
         : {}),
@@ -280,6 +291,10 @@ export function overLimitFields(input: ChangeReviewSaveInput): Array<string> {
     change.details?.forEach((detail, index) =>
       check(`${at}.details[${index}]`, detail, limits.detail),
     );
+    change.terms?.forEach((term, index) => {
+      check(`${at}.terms[${index}].term`, term.term, limits.term);
+      check(`${at}.terms[${index}].meaning`, term.meaning, limits.meaning);
+    });
     change.parts.forEach((part, partIndex) => {
       const partAt = `${at}.parts[${partIndex}]`;
       check(`${partAt}.title`, part.title, limits.title);
