@@ -881,7 +881,7 @@ function ChangeView({
           </p>
         ) : null}
       </section>
-      {visualParts.map((changePart) => (
+      {visualParts.map((changePart, partIndex) => (
         <section
           key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}
           className="flex flex-col gap-3.5"
@@ -902,7 +902,30 @@ function ChangeView({
             </code>
           ) : null}
           <ScreenshotStage part={changePart} />
-          <PartCode review={review} part={changePart} />
+          <div className="flex flex-col">
+            <PartCode review={review} part={changePart} />
+            {partIndex === visualParts.length - 1 && otherParts.length > 0 ? (
+              // The screenshots lead; how it works is there for whoever wants it.
+              <Collapsible key={change.id}>
+                <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 border-t text-sm text-muted-foreground">
+                  <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+                  <span className="font-medium text-foreground">
+                    <T>How it works</T>
+                  </span>
+                  {gt`${plural(
+                    { count: otherParts.length },
+                    {
+                      one: part`· ${{ count: otherParts.length }} part`,
+                      other: part`· ${{ count: otherParts.length }} parts`,
+                    },
+                  )}`}
+                </CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <PartList review={review} change={change} parts={otherParts} />
+                </CollapsiblePanel>
+              </Collapsible>
+            ) : null}
+          </div>
         </section>
       ))}
       {change.members ? (
@@ -916,27 +939,7 @@ function ChangeView({
             />
           ))}
         </div>
-      ) : otherParts.length === 0 ? null : visualParts.length > 0 ? (
-        // The screenshots lead; how it works is there for whoever wants it.
-        <Collapsible key={change.id}>
-          <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 border-t text-sm text-muted-foreground">
-            <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
-            <span className="font-medium text-foreground">
-              <T>How it works</T>
-            </span>
-            {gt`${plural(
-              { count: otherParts.length },
-              {
-                one: part`· ${{ count: otherParts.length }} part`,
-                other: part`· ${{ count: otherParts.length }} parts`,
-              },
-            )}`}
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
-            <PartList review={review} change={change} parts={otherParts} />
-          </CollapsiblePanel>
-        </Collapsible>
-      ) : (
+      ) : otherParts.length === 0 || visualParts.length > 0 ? null : (
         <PartList review={review} change={change} parts={otherParts} />
       )}
     </>
