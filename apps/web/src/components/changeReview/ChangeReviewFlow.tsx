@@ -1070,8 +1070,10 @@ function percent(value: number) {
 }
 
 /** Keeps a capture to about a third of the window's height, so the pair fits one view. */
-function fitHeight(size: ImageSize | undefined) {
-  return size === undefined ? undefined : { maxWidth: `calc(36vh * ${size.width / size.height})` };
+function fitHeight(size: ImageSize | undefined, viewportHeight = 36) {
+  return size === undefined
+    ? undefined
+    : { maxWidth: `calc(${viewportHeight}vh * ${size.width / size.height})` };
 }
 
 /** The area shown in the close-up: the marked box with room around it, kept inside the capture. */
@@ -1630,7 +1632,9 @@ function LinkPreview({ link, dark }: { link: ChangeReviewLink; dark: boolean }) 
         </p>
       )}
       {shot.image === undefined ? null : (
-        <ShotFrame side="after" shot={shot} box={shot.image.box} page={link.page} />
+        <div className="mx-auto w-full" style={fitHeight(shot.size, 40)}>
+          <ShotFrame side="after" shot={shot} box={shot.image.box} page={link.page} />
+        </div>
       )}
     </div>
   );
