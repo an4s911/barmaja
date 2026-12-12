@@ -38,7 +38,7 @@ import {
   useState,
 } from "react";
 
-import { useAssetUrlState } from "~/assets/assetUrls";
+import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { m } from "~/i18n/messages";
 import { cn, newMessageId } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
@@ -77,7 +77,7 @@ import {
   viewKey,
   visit,
 } from "./changeReview.logic";
-import { useChangeReviewPendingStore } from "./changeReviewStore";
+import { sameChangeReviewProgress, useChangeReviewPendingStore } from "./changeReviewStore";
 
 // Screenshots are minted per environment; the review itself carries only attachment ids.
 const ReviewEnvironment = createContext<EnvironmentId | null>(null);
@@ -132,7 +132,17 @@ export function ChangeReviewFlow({
   const pending = useChangeReviewPendingStore((store) =>
     progressKey === null ? undefined : store.pending[progressKey],
   );
-  const session = pending ?? state?.progress ?? EMPTY_CHANGE_REVIEW_SESSION;
+  const serverSession = state?.progress ?? EMPTY_CHANGE_REVIEW_SESSION;
+  const session = pending?.session ?? serverSession;
+  const confirmed =
+    pending !== undefined &&
+    pending.saved &&
+    sameChangeReviewProgress(pending.session, serverSession);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the local copy once the server's copy has caught up with it
+  useEffect(() => {
+    if (confirmed && progressKey !== null && pending !== undefined)
+      useChangeReviewPendingStore.getState().drop(progressKey, pending);
+  }, [confirmed, progressKey, pending]);
 
   const failed = (
     title: string,
@@ -464,19 +474,10 @@ function FlowHeader({
           <Spinner size="md" tone="muted" aria-label={gt`Writing the review`} />
         ) : canRegenerate ? (
           <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={gt`Regenerate review`}
-                  onClick={onRegenerate}
-                />
-              }
-            >
-              <RefreshCwIcon />
+            <TooltipTrigger render={<Button size="xs" variant="outline" onClick={onRegenerate} />}>
+              <T>Regenerate</T>
             </TooltipTrigger>
-            <TooltipPopup side="bottom">{gt`Write a new review with the change review model`}</TooltipPopup>
+            <TooltipPopup side="bottom">{gt`Replace this review with a new one written by the change review model`}</TooltipPopup>
           </Tooltip>
         ) : null}
         {steps.length > 0 && position !== FINISH_POSITION ? (
@@ -740,7 +741,6 @@ function ChangeView({
             )}
           </span>
           <Button size="compact" variant="outline" onClick={onRegenerate}>
-            <RefreshCwIcon />
             <T>Regenerate</T>
           </Button>
         </div>
@@ -961,7 +961,8 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
   const blocks = partCodeBlocks(review.files, changePart);
   const additions = blocks.reduce((sum, block) => sum + block.additions, 0);
   const deletions = blocks.reduce((sum, block) => sum + block.deletions, 0);
-  const hasStory = changePart.before.length > 0 || changePart.after.length > 0;
+  const hasShots = changePart.beforeImage !== undefined || changePart.afterImage !== undefined;
+  const hasStory = !hasShots && (changePart.before.length > 0 || changePart.after.length > 0);
   return (
     <>
       {hasStory ? (
@@ -983,9 +984,7 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
           </div>
         </div>
       ) : null}
-      {changePart.beforeImage || changePart.afterImage ? (
-        <ScreenshotStage before={changePart.beforeImage} after={changePart.afterImage} />
-      ) : null}
+      {hasShots ? <ScreenshotStage part={changePart} /> : null}
       {changePart.example ? (
         <div className="flex items-baseline gap-3 text-sm @xl:text-base">
           <span className="shrink-0 text-xs font-semibold text-muted-foreground">
@@ -1031,72 +1030,162 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
   );
 }
 
-/** The agent's Before → After screenshots, side by side on a neutral stage. */
-function ScreenshotStage({
-  before,
-  after,
-}: {
-  before: ChangeReviewImage | undefined;
-  after: ChangeReviewImage | undefined;
-}) {
+/** The agent's Before → After screenshots on a neutral stage, each framed like a browser window. */
+function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
+  const before = useScreenshot(changePart.beforeImage);
+  const after = useScreenshot(changePart.afterImage);
+  const sizes = [before, after].flatMap((shot) => (shot.size === undefined ? [] : [shot.size]));
+  // Phone captures sit side by side at a readable size instead of filling the panel's width.
+  const tall = sizes.length > 0 && sizes.every((size) => size.height > size.width * 1.2);
   return (
-    <figure className="flex flex-col gap-3 rounded-2xl bg-muted p-3 @xl:p-5">
-      <div className="grid grid-cols-1 items-start gap-4 @xl:grid-cols-2">
-        <Screenshot image={before} label={<T>Before</T>} dashed />
-        <Screenshot image={after} label={<T>After</T>} />
+    <figure className="flex flex-col gap-5 rounded-xl bg-foreground/5 p-3.5 @xl:rounded-2xl @xl:px-6 @xl:pt-5 @xl:pb-7">
+      <div className="flex flex-wrap items-center justify-end gap-3.5 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <StageLine dashed />
+          <T>Before</T>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <StageLine />
+          <T>After</T>
+        </span>
+      </div>
+      <div
+        className={cn(
+          "grid items-start",
+          tall
+            ? "grid-cols-[repeat(2,minmax(0,20rem))] justify-center gap-4 @xl:gap-6"
+            : "grid-cols-1 gap-6 @xl:grid-cols-2",
+        )}
+      >
+        <StageColumn
+          label={<T>Before</T>}
+          dashed
+          shot={before}
+          empty={<T>Nothing here before</T>}
+          caption={changePart.before}
+        />
+        <StageColumn
+          label={<T>After</T>}
+          shot={after}
+          empty={<T>Removed</T>}
+          caption={changePart.after}
+        />
       </div>
     </figure>
   );
 }
 
-function Screenshot({
-  image,
-  label,
-  dashed = false,
-}: {
-  image: ChangeReviewImage | undefined;
-  label: ReactNode;
-  dashed?: boolean;
-}) {
+function useScreenshot(image: ChangeReviewImage | undefined) {
   const environmentId = use(ReviewEnvironment);
-  const url = useAssetUrlState(
-    environmentId,
+  const resource =
     image === undefined
       ? null
-      : { _tag: "attachment", attachmentId: image.attachmentId, disposition: "inline" },
-  );
+      : ({ _tag: "attachment", attachmentId: image.attachmentId, disposition: "inline" } as const);
+  const url = useAssetUrlState(environmentId, resource);
+  const refresh = useAssetUrlRefresh(environmentId, resource);
+  return {
+    image,
+    url,
+    refresh,
+    size: url._tag === "Success" ? url.imageDimensions : undefined,
+  };
+}
+
+function StageLine({ dashed = false }: { dashed?: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <span className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-        <span
-          className={cn(
-            "size-2.5 rounded-full border-2 border-foreground/60",
-            dashed ? "border-dashed" : "bg-foreground/60",
-          )}
-        />
+    <span
+      aria-hidden
+      className={cn("w-4 border-t-2 border-destructive", dashed ? "border-dashed" : "border-solid")}
+    />
+  );
+}
+
+function StageColumn({
+  label,
+  dashed = false,
+  shot,
+  empty,
+  caption,
+}: {
+  label: ReactNode;
+  dashed?: boolean;
+  shot: ReturnType<typeof useScreenshot>;
+  empty: ReactNode;
+  caption: string;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5">
+      <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+        <StageLine dashed={dashed} />
         {label}
       </span>
-      {image === undefined ? (
-        <div className="grid aspect-video place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">
-          <T>No screenshot</T>
+      <div className="rounded-lg shadow-md">
+        <div className="overflow-hidden rounded-lg border bg-background">
+          <div aria-hidden className="flex h-[22px] items-center gap-1 border-b bg-muted px-2">
+            <span className="size-1.5 rounded-full bg-foreground/20" />
+            <span className="size-1.5 rounded-full bg-foreground/20" />
+            <span className="size-1.5 rounded-full bg-foreground/20" />
+          </div>
+          {shot.image === undefined ? (
+            <div className="grid min-h-40 place-items-center p-6">
+              <span className="grid min-h-14 w-full max-w-72 place-items-center rounded-xl border-2 border-dashed border-destructive px-4 text-center text-sm text-muted-foreground">
+                {empty}
+              </span>
+            </div>
+          ) : (
+            <Screenshot shot={shot} image={shot.image} />
+          )}
         </div>
-      ) : url._tag === "Success" ? (
-        <a href={url.url} target="_blank" rel="noreferrer" className="block">
-          <img
-            src={url.url}
-            alt={image.alt}
-            loading="lazy"
-            className="w-full rounded-lg bg-background shadow-md ring-1 ring-foreground/5"
-          />
-        </a>
-      ) : url._tag === "Loading" ? (
-        <Skeleton className="aspect-video w-full" />
-      ) : (
-        <div className="grid aspect-video place-items-center rounded-lg border text-sm text-muted-foreground">
-          <T>The screenshot could not be loaded.</T>
-        </div>
-      )}
+      </div>
+      {caption.length > 0 ? (
+        <span className="text-sm text-muted-foreground">
+          <Marked text={caption} />
+        </span>
+      ) : null}
     </div>
+  );
+}
+
+function Screenshot({
+  shot,
+  image,
+}: {
+  shot: ReturnType<typeof useScreenshot>;
+  image: ChangeReviewImage;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [retried, setRetried] = useState(false);
+  const { url, size } = shot;
+  const ratio = size === undefined ? undefined : { aspectRatio: `${size.width} / ${size.height}` };
+  if (url._tag === "Loading") return <Skeleton className="aspect-video w-full" style={ratio} />;
+  if (url._tag === "Failure" || (failedUrl === url.url && retried)) {
+    return (
+      <div
+        className="grid aspect-video place-items-center p-4 text-center text-sm text-muted-foreground"
+        style={ratio}
+      >
+        <T>The screenshot could not be loaded.</T>
+      </div>
+    );
+  }
+  return (
+    <a href={url.url} target="_blank" rel="noreferrer" className="block">
+      <img
+        src={url.url}
+        alt={image.alt}
+        width={size?.width}
+        height={size?.height}
+        loading="lazy"
+        className="block h-auto w-full"
+        onError={() => {
+          setFailedUrl(url.url);
+          // A signed URL expires; mint a fresh one once before giving up.
+          if (retried) return;
+          setRetried(true);
+          void shot.refresh().catch(() => undefined);
+        }}
+      />
+    </a>
   );
 }
 
