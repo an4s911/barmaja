@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -9,10 +9,12 @@ import type {
   ChangeReview,
   ChangeReviewChange,
   ChangeReviewImage,
+  ChangeReviewSource,
   EnvironmentId,
-  ThreadId,
+  ProjectId,
+  ScopedThreadRef,
 } from "@t3tools/contracts";
-import { msg, part, plural, T, useGT, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowRightIcon,
   ChevronLeftIcon,
@@ -21,9 +23,9 @@ import {
   EllipsisIcon,
   FlagIcon,
   InfoIcon,
+  ListChecksIcon,
   MessageSquareIcon,
   RefreshCwIcon,
-  ListChecksIcon,
 } from "lucide-react";
 import {
   createContext,
@@ -32,21 +34,20 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
 } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
-
 import { m } from "~/i18n/messages";
 import { cn, newMessageId } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
+import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
-import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
-import { useCloseAppModal } from "../sidebar/mainAppLocation";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -72,157 +73,145 @@ import {
   type ReviewStep,
   reviewSteps,
   splitMarkedText,
+  stepHasUncommitted,
   viewKey,
   visit,
 } from "./changeReview.logic";
-import {
-  type ChangeReviewLoad,
-  changeReviewSessionKey,
-  useChangeReviewLoadStore,
-  useChangeReviewStore,
-} from "./changeReviewStore";
-
-const LOADING: ChangeReviewLoad = { status: "loading" };
+import { useChangeReviewPendingStore } from "./changeReviewStore";
 
 // Screenshots are minted per environment; the review itself carries only attachment ids.
 const ReviewEnvironment = createContext<EnvironmentId | null>(null);
 
-type ReviewRequest = "load" | "generate" | "regenerate";
+// Steps and keystrokes land together, so one save carries a burst of them.
+const SAVE_DELAY_MS = 600;
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-export function ChangeReviewPage({
+/** One source's review, walked step by step inside the change review panel. */
+export function ChangeReviewFlow({
   environmentId,
-  threadId,
+  projectId,
+  sourceKey,
+  threadRef,
+  onBack,
 }: {
   environmentId: EnvironmentId;
-  threadId: ThreadId;
+  projectId: ProjectId;
+  sourceKey: string;
+  /** The thread the panel is open beside; change requests go to its agent. */
+  threadRef: ScopedThreadRef | null;
+  onBack: () => void;
 }) {
   const gt = useGT();
-  const threadHref = `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
-  const closeModal = useCloseAppModal(threadHref);
-  const thread = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
-  const canReview = useAtomValue(reviewEnvironment.changeReview.permissionAtom(environmentId));
-  const getReview = useAtomCommand(reviewEnvironment.changeReview, { reportFailure: false });
-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
-  const threadKey = `${environmentId}:${threadId}`;
-  const load =
-    useChangeReviewLoadStore((state) => state.loads.find(([key]) => key === threadKey)?.[1]) ??
-    LOADING;
-  const setLoad = (next: ChangeReviewLoad) =>
-    useChangeReviewLoadStore.getState().setLoad(threadKey, next);
-  const [sending, setSending] = useState(false);
-  const review = load.status === "ready" ? load.review : null;
-  const sessionKey =
-    review === null ? null : changeReviewSessionKey(environmentId, threadId, review.diffHash);
-  const session =
-    useChangeReviewStore((state) => (sessionKey === null ? null : state.sessions[sessionKey])) ??
-    EMPTY_CHANGE_REVIEW_SESSION;
-  const update = (change: (session: ChangeReviewSession) => Partial<ChangeReviewSession>) => {
-    if (sessionKey !== null) useChangeReviewStore.getState().update(sessionKey, change);
-  };
-
-  const requestReview = async (request: ReviewRequest) => {
-    const result = await getReview({
-      environmentId,
-      input: {
-        threadId,
-        ...(request === "generate" ? { generate: true } : {}),
-        ...(request === "regenerate" ? { regenerate: true } : {}),
-      },
-    });
-    if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) return;
-      setLoad({
-        status: "error",
-        message:
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-          m(msg("The review could not be loaded.")),
-      });
-      return;
-    }
-    const loaded = result.value;
-    setLoad({ status: "ready", review: loaded });
-    const key = changeReviewSessionKey(environmentId, threadId, loaded.diffHash);
-    useChangeReviewStore
-      .getState()
-      .update(key, (previous) => visit(loaded, previous, currentPosition(loaded, previous)));
-  };
-  const fetchReview = (request: ReviewRequest) => {
-    setLoad({ status: "loading", ...(request === "load" ? {} : { generating: true }) });
-    void requestReview(request);
-  };
-  const requestOnOpen = useEffectEvent(() => {
-    void requestReview("load");
+  const resolve = useMessages();
+  const query = useEnvironmentQuery(
+    reviewEnvironment.changeReviewSource({ environmentId, input: { projectId, sourceKey } }),
+    resolve,
+  );
+  const state = query.data;
+  const thread = useQuietThreadShell(threadRef);
+  const canOperate = useAtomValue(
+    reviewEnvironment.changeReviewGenerate.permissionAtom(environmentId),
+  );
+  const generateCommand = useAtomCommand(reviewEnvironment.changeReviewGenerate, {
+    reportFailure: false,
   });
-  // The route remounts this page per thread, so only a permission change asks again.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for the thread's review once the page may
-  useEffect(() => {
-    if (canReview) requestOnOpen();
-  }, [canReview]);
+  const saveProgress = useAtomCommand(reviewEnvironment.changeReviewUpdateProgress, {
+    reportFailure: false,
+  });
+  const approveCommand = useAtomCommand(reviewEnvironment.changeReviewApprove, {
+    reportFailure: false,
+  });
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  const goTo = (position: string) => {
-    if (review !== null) update((previous) => visit(review, previous, position));
-  };
+  const review = state?.review ?? null;
+  const source = state?.source ?? null;
+  const progressKey =
+    review === null ? null : `${environmentId}:${projectId}:${sourceKey}:${review.diffHash}`;
+  const pending = useChangeReviewPendingStore((store) =>
+    progressKey === null ? undefined : store.pending[progressKey],
+  );
+  const session = pending ?? state?.progress ?? EMPTY_CHANGE_REVIEW_SESSION;
 
-  const sendRequest = async () => {
-    if (review === null || thread === null || sending) return;
-    setSending(true);
-    const result = await startTurn({
-      environmentId,
-      input: {
-        threadId,
-        message: {
-          messageId: newMessageId(),
-          role: "user",
-          text: buildChangeRequestMessage(review, session),
-          attachments: [],
-        },
-        runtimeMode: thread.runtimeMode,
-        interactionMode: thread.interactionMode,
-        dispatchMode: "queue",
-        createdAt: new Date().toISOString(),
-      },
-    });
-    setSending(false);
-    if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) return;
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not send the review")),
-        description:
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-          m(msg("Try again in a moment.")),
-      });
-      return;
-    }
-    update(() => ({ outcome: { kind: "requested", at: new Date().toISOString() } }));
+  const failed = (
+    title: string,
+    result: Extract<AtomCommandResult<unknown, unknown>, { _tag: "Failure" }>,
+  ) => {
+    if (isAtomCommandInterrupted(result)) return;
     toastManager.add({
-      type: "success",
-      title: m(msg("Review sent to the agent")),
+      type: "error",
+      title,
+      description:
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again in a moment.")),
     });
-    closeModal();
   };
 
-  const approve = () => {
-    update(() => ({ outcome: { kind: "approved", at: new Date().toISOString() } }));
-    toastManager.add({ type: "success", title: m(msg("Review approved")) });
-    closeModal();
+  const update = (change: (session: ChangeReviewSession) => Partial<ChangeReviewSession>) => {
+    if (review === null || progressKey === null) return;
+    const next = { ...session, ...change(session) };
+    useChangeReviewPendingStore.getState().set(progressKey, next);
+    clearTimeout(saveTimers.get(progressKey));
+    saveTimers.set(
+      progressKey,
+      setTimeout(() => {
+        saveTimers.delete(progressKey);
+        void saveProgress({
+          environmentId,
+          input: { projectId, sourceKey, diffHash: review.diffHash, progress: next },
+        }).then((result) => {
+          if (result._tag === "Failure") {
+            failed(m(msg("Your progress could not be saved")), result);
+            return;
+          }
+          useChangeReviewPendingStore.getState().settle(progressKey, next);
+        });
+      }, SAVE_DELAY_MS),
+    );
+  };
+
+  const generate = async (regenerate: boolean) => {
+    const result = await generateCommand({
+      environmentId,
+      input: { projectId, sourceKey, regenerate },
+    });
+    if (result._tag === "Failure") failed(m(msg("The review could not be generated")), result);
   };
 
   const position = review === null ? null : currentPosition(review, session);
-  const changes = review === null ? [] : reviewSteps(review);
-  const index = changes.findIndex((change) => change.id === position);
-  const change = index === -1 ? null : changes[index];
-  const order = [...changes.map((step) => step.id), FINISH_POSITION];
+  const steps = review === null ? [] : reviewSteps(review);
+  const index = steps.findIndex((step) => step.id === position);
+  const change = index === -1 ? null : steps[index];
+  const order = [...steps.map((step) => step.id), FINISH_POSITION];
   const at = position === null ? -1 : order.indexOf(position);
+
+  const goTo = (target: string) => {
+    if (review !== null) update((previous) => visit(review, previous, target));
+  };
   const stepBy = (delta: 1 | -1) => {
     const target = at === -1 ? undefined : order[at + delta];
     if (target !== undefined) goTo(target);
   };
+
+  const markOpened = useEffectEvent(() => {
+    if (review === null || position === null || position === FINISH_POSITION) return;
+    const step = steps[index];
+    if (step !== undefined && !session.viewed.includes(viewKey(step))) goTo(position);
+  });
+  const openedKey = review === null ? null : `${review.diffHash}:${review.changes.length}`;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the step a review opens on counts as viewed on the server
+  useEffect(() => {
+    if (openedKey !== null) markOpened();
+  }, [openedKey]);
+
   const onArrowKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
     const target = event.target;
+    // The panel shares the window with the chat, so only keys aimed at the review move it.
+    if (target !== document.body && !(target instanceof Node && rootRef.current?.contains(target)))
+      return;
     if (
       target instanceof HTMLElement &&
       (target.isContentEditable || target.closest("input, textarea, select") !== null)
@@ -234,202 +223,328 @@ export function ChangeReviewPage({
     event.preventDefault();
     stepBy(event.key === "ArrowRight" ? 1 : -1);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the review's arrow keys while the page is open
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the review's arrow keys while it is open
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onArrowKey(event);
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
+  const sendRequest = async () => {
+    if (review === null || source === null || thread === null || threadRef === null || busy) return;
+    setBusy(true);
+    const result = await startTurn({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: buildChangeRequestMessage(review, session, source),
+          attachments: [],
+        },
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        dispatchMode: "queue",
+        createdAt: new Date().toISOString(),
+      },
+    });
+    setBusy(false);
+    if (result._tag === "Failure") {
+      failed(m(msg("Could not send the review")), result);
+      return;
+    }
+    update(() => ({ requestedAt: new Date().toISOString() }));
+    toastManager.add({ type: "success", title: m(msg("Review sent to the agent")) });
+    onBack();
+  };
+
+  const approve = async (approved: boolean) => {
+    setBusy(true);
+    const result = await approveCommand({
+      environmentId,
+      input: { projectId, sourceKey, approved },
+    });
+    setBusy(false);
+    if (result._tag === "Failure") {
+      failed(m(msg("The approval could not be saved")), result);
+      return;
+    }
+    if (!approved) return;
+    toastManager.add({ type: "success", title: m(msg("Changes approved")) });
+    onBack();
+  };
+
+  const generating = state?.generating === true;
+  const empty = review !== null && review.files.length === 0 && review.changes.length === 0;
+
   return (
-    <AppRouteModal label={gt`Change review`} fallbackHref={threadHref}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <ReviewHeader
-          threadTitle={thread?.title ?? null}
-          branch={thread?.branch ?? null}
-          review={review}
-          session={session}
-          position={position}
-          onGoTo={goTo}
-        />
-        <ReviewEnvironment value={environmentId}>
-          <ScrollArea className="min-h-0 flex-1" observeContent>
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-4 py-6 sm:px-8 sm:py-10 lg:px-12">
-              {!canReview ? (
-                <ReviewNotice
-                  title={gt`You can't review changes here`}
-                  body={gt`This connection is not allowed to run actions on this environment.`}
-                />
-              ) : load.status === "loading" ? (
-                <ReviewLoading generating={load.generating === true} />
-              ) : load.status === "error" ? (
-                <ReviewNotice
-                  title={gt`The review could not be loaded`}
-                  body={load.message}
-                  action={
-                    <Button variant="outline" onClick={() => fetchReview("load")}>
-                      <T>Try again</T>
-                    </Button>
-                  }
-                />
-              ) : review !== null && review.files.length === 0 && review.changes.length === 0 ? (
-                <ReviewNotice
-                  title={gt`Nothing to review yet`}
-                  body={gt`The agent has not changed any files in this thread.`}
-                />
-              ) : review !== null && review.changes.length === 0 ? (
-                <ReviewNotice
-                  title={gt`No review saved yet`}
-                  body={gt`The agent did not save a review of these changes. Generate one from the thread's changes with the change review model.`}
-                  action={
-                    <Button onClick={() => fetchReview("generate")}>
+    <div ref={rootRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <FlowHeader
+        source={source}
+        review={review}
+        session={session}
+        position={position}
+        generating={generating}
+        canRegenerate={canOperate && review !== null && review.changes.length > 0}
+        onBack={onBack}
+        onGoTo={goTo}
+        onRegenerate={() => void generate(true)}
+      />
+      <ReviewEnvironment value={environmentId}>
+        <ScrollArea className="min-h-0 flex-1" observeContent>
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-9 px-4 py-6 @xl:px-8 @xl:py-8">
+            {state?.error !== undefined && review !== null ? (
+              <ReviewBanner>{state.error}</ReviewBanner>
+            ) : null}
+            {query.error !== null && state === null ? (
+              <ReviewNotice
+                title={gt`The review could not be loaded`}
+                body={query.error}
+                action={
+                  <Button variant="outline" onClick={query.refresh}>
+                    <T>Try again</T>
+                  </Button>
+                }
+              />
+            ) : state === null ? (
+              <ReviewLoading generating={false} />
+            ) : source === null ? (
+              <ReviewNotice
+                title={gt`These changes are gone`}
+                body={gt`They were merged, pushed or removed from the change review.`}
+                action={
+                  <Button variant="outline" onClick={onBack}>
+                    <ChevronLeftIcon />
+                    <T>All changes</T>
+                  </Button>
+                }
+              />
+            ) : review === null ? (
+              <ReviewNotice
+                title={gt`The changes could not be read`}
+                body={state.error ?? gt`Try again in a moment.`}
+              />
+            ) : empty ? (
+              <ReviewNotice
+                title={gt`Nothing to review`}
+                body={gt`There are no changes here right now.`}
+              />
+            ) : review.changes.length === 0 && generating ? (
+              <ReviewLoading generating />
+            ) : review.changes.length === 0 ? (
+              <ReviewNotice
+                title={gt`No review saved yet`}
+                body={gt`No agent saved a review of these changes. Generate one with the change review model.`}
+                action={
+                  canOperate ? (
+                    <Button onClick={() => void generate(false)}>
                       <ListChecksIcon />
                       <T>Generate review</T>
                     </Button>
-                  }
-                />
-              ) : review !== null && change ? (
-                <ChangeView
-                  review={review}
-                  change={change}
-                  index={index}
-                  total={changes.length}
-                  session={session}
-                  onComment={(text) =>
-                    update((previous) => ({
-                      comments: { ...previous.comments, [change.id]: text },
-                    }))
-                  }
-                  onRegenerate={() => fetchReview("regenerate")}
-                />
-              ) : review !== null ? (
-                <FinishView
-                  review={review}
-                  session={session}
-                  sending={sending}
-                  canSend={thread !== null}
-                  onGoTo={goTo}
-                  onNote={(note) => update(() => ({ note }))}
-                  onRequestChanges={() => void sendRequest()}
-                  onApprove={approve}
-                />
-              ) : null}
-            </div>
-          </ScrollArea>
-        </ReviewEnvironment>
-        {review !== null && at !== -1 && changes.length > 0 ? (
-          <ReviewFooter
-            request={change ? (session.requests[change.id] ?? "") : null}
-            hasPrevious={at > 0}
-            next={change ? (changes[index + 1] ?? null) : null}
-            onRequest={(text) => {
-              if (change)
-                update((previous) => ({ requests: { ...previous.requests, [change.id]: text } }));
-            }}
-            onPrevious={() => stepBy(-1)}
-            onNext={() => stepBy(1)}
-          />
-        ) : null}
-      </div>
-    </AppRouteModal>
+                  ) : undefined
+                }
+              />
+            ) : change ? (
+              <ChangeView
+                review={review}
+                change={change}
+                index={index}
+                total={steps.length}
+                session={session}
+                onComment={(text) =>
+                  update((previous) => ({
+                    comments: { ...previous.comments, [change.id]: text },
+                  }))
+                }
+                onRegenerate={() => void generate(true)}
+              />
+            ) : (
+              <FinishView
+                review={review}
+                session={session}
+                approved={source.approved}
+                busy={busy}
+                canSend={thread !== null}
+                onGoTo={goTo}
+                onNote={(note) => update(() => ({ note }))}
+                onRequestChanges={() => void sendRequest()}
+                onApprove={(approved) => void approve(approved)}
+              />
+            )}
+          </div>
+        </ScrollArea>
+      </ReviewEnvironment>
+      {review !== null && at !== -1 && steps.length > 0 ? (
+        <ReviewFooter
+          request={change ? (session.requests[change.id] ?? "") : null}
+          hasPrevious={at > 0}
+          next={change ? (steps[index + 1] ?? null) : null}
+          onRequest={(text) => {
+            if (change)
+              update((previous) => ({ requests: { ...previous.requests, [change.id]: text } }));
+          }}
+          onPrevious={() => stepBy(-1)}
+          onNext={() => stepBy(1)}
+        />
+      ) : null}
+    </div>
   );
 }
 
-function ReviewHeader({
-  threadTitle,
-  branch,
+function FlowHeader({
+  source,
   review,
   session,
   position,
+  generating,
+  canRegenerate,
+  onBack,
   onGoTo,
+  onRegenerate,
 }: {
-  threadTitle: string | null;
-  branch: string | null;
+  source: ChangeReviewSource | null;
   review: ChangeReview | null;
   session: ChangeReviewSession;
   position: string | null;
+  generating: boolean;
+  canRegenerate: boolean;
+  onBack: () => void;
   onGoTo: (position: string) => void;
+  onRegenerate: () => void;
 }) {
   const gt = useGT();
-  const changes = review === null ? [] : reviewSteps(review);
-  const index = changes.findIndex((change) => change.id === position);
+  const steps = review === null || review.changes.length === 0 ? [] : reviewSteps(review);
+  const index = steps.findIndex((step) => step.id === position);
   const totals = review === null ? null : reviewTotals(review.files);
-  const title = review?.title ?? threadTitle ?? gt`Change review`;
+  const title = review?.title ?? source?.name ?? gt`Change review`;
   return (
-    <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b py-2 ps-4 pe-2 md:min-h-14 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:ps-5">
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className="min-w-0 truncate text-sm font-semibold" tabIndex={0} />}
-        >
-          {title}
-        </TooltipTrigger>
-        <TooltipPopup side="bottom" align="start">
-          <span className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            {threadTitle ? (
-              <>
-                <span className="text-muted-foreground">
-                  <T>Thread</T>
-                </span>
-                <span>{threadTitle}</span>
-              </>
-            ) : null}
-            {branch ? (
-              <>
-                <span className="text-muted-foreground">
-                  <T>Branch</T>
-                </span>
-                <span className="font-mono">{branch}</span>
-              </>
-            ) : null}
-            {totals ? (
-              <>
-                <span className="text-muted-foreground">
-                  <T>Size</T>
-                </span>
-                <span>
-                  {gt`${plural(
-                    { count: totals.files },
-                    {
-                      one: part`${{ count: totals.files }} file`,
-                      other: part`${{ count: totals.files }} files`,
-                    },
-                  )} · +${{ additions: totals.additions }} −${{ deletions: totals.deletions }}`}
-                </span>
-              </>
-            ) : null}
-          </span>
-        </TooltipPopup>
-      </Tooltip>
-      <div className="col-span-2 row-start-2 flex min-w-0 items-center justify-center gap-3 md:col-span-1 md:col-start-2 md:row-start-1">
-        {changes.length > 0 ? (
-          <span className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
-            {changes.map((change, changeIndex) => (
+    <header className="flex shrink-0 flex-col gap-1 border-b px-2 py-1.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Button size="icon-sm" variant="ghost" aria-label={gt`All changes`} onClick={onBack}>
+          <ChevronLeftIcon />
+        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={<span className="min-w-0 flex-1 truncate text-sm font-semibold" tabIndex={0} />}
+          >
+            {title}
+          </TooltipTrigger>
+          <TooltipPopup side="bottom" align="start">
+            <span className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              {source ? (
+                <>
+                  <span className="text-muted-foreground">
+                    <T>Changes in</T>
+                  </span>
+                  <span className="font-mono">{source.name}</span>
+                </>
+              ) : null}
+              {totals ? (
+                <>
+                  <span className="text-muted-foreground">
+                    <T>Size</T>
+                  </span>
+                  <span>
+                    {gt`${plural(
+                      { count: totals.files },
+                      {
+                        one: part`${{ count: totals.files }} file`,
+                        other: part`${{ count: totals.files }} files`,
+                      },
+                    )} · +${{ additions: totals.additions }} −${{ deletions: totals.deletions }}`}
+                  </span>
+                </>
+              ) : null}
+            </span>
+          </TooltipPopup>
+        </Tooltip>
+        {source?.uncommitted ? <UncommittedDot /> : null}
+        {generating ? (
+          <Spinner size="md" tone="muted" aria-label={gt`Writing the review`} />
+        ) : canRegenerate ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={gt`Regenerate review`}
+                  onClick={onRegenerate}
+                />
+              }
+            >
+              <RefreshCwIcon />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{gt`Write a new review with the change review model`}</TooltipPopup>
+          </Tooltip>
+        ) : null}
+        {steps.length > 0 && position !== FINISH_POSITION ? (
+          <Button size="xs" variant="outline" onClick={() => onGoTo(FINISH_POSITION)}>
+            <T>Finish</T>
+          </Button>
+        ) : null}
+      </div>
+      {steps.length > 0 ? (
+        <div className="flex min-w-0 items-center gap-3 ps-2 pe-1">
+          <span className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+            {steps.map((step, stepIndex) => (
               <ProgressSegment
-                key={change.id}
-                change={change}
-                number={changeIndex + 1}
-                current={change.id === position}
-                viewed={session.viewed.includes(viewKey(change))}
-                onSelect={() => onGoTo(change.id)}
+                key={step.id}
+                change={step}
+                number={stepIndex + 1}
+                current={step.id === position}
+                viewed={session.viewed.includes(viewKey(step))}
+                onSelect={() => onGoTo(step.id)}
               />
             ))}
           </span>
-        ) : null}
-        {review !== null ? (
           <span className="shrink-0 text-xs font-semibold tabular-nums">
-            {position === FINISH_POSITION ? <T>Done</T> : `${index + 1} / ${changes.length}`}
+            {position === FINISH_POSITION ? <T>Done</T> : `${index + 1} / ${steps.length}`}
           </span>
-        ) : null}
-      </div>
-      <div className="flex items-center justify-end gap-1">
-        {review !== null && position !== FINISH_POSITION ? (
-          <Button size="compact" variant="outline" onClick={() => onGoTo(FINISH_POSITION)}>
-            <T>Finish review</T>
-          </Button>
-        ) : null}
-        <AppRouteModalClose />
-      </div>
+        </div>
+      ) : null}
     </header>
+  );
+}
+
+/** Marks changes that are not committed yet; no mark means committed. */
+export function UncommittedDot() {
+  const gt = useGT();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className="grid size-4 shrink-0 place-items-center"
+            role="img"
+            aria-label={gt`Not committed yet`}
+            tabIndex={0}
+          />
+        }
+      >
+        <span className="size-1.5 rounded-full bg-warning" />
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{gt`Some of these changes are not committed yet`}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function UncommittedBadge() {
+  return (
+    <Badge variant="outline">
+      <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+      <T>Not committed</T>
+    </Badge>
+  );
+}
+
+function ReviewBanner({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-warning/32 bg-warning/8 px-4 py-3 text-sm">
+      <InfoIcon className="size-4 shrink-0 text-warning-foreground" />
+      <span className="min-w-0 flex-1">{children}</span>
+    </div>
   );
 }
 
@@ -485,10 +600,10 @@ function ProgressSegment({
           className={cn(
             "block h-1.5 rounded-full",
             current
-              ? "w-6 bg-foreground sm:w-10"
+              ? "w-6 bg-foreground @xl:w-10"
               : change.kind === "minor"
-                ? "w-2 sm:w-3"
-                : "w-3 sm:w-6",
+                ? "w-2 @xl:w-3"
+                : "w-3 @xl:w-6",
             !current && (viewed ? "bg-foreground/60" : "bg-border"),
           )}
         />
@@ -642,6 +757,7 @@ function ChangeView({
               <T>Updated</T>
             </Badge>
           ) : null}
+          {stepHasUncommitted(review, change) ? <UncommittedBadge /> : null}
           {request.trim().length > 0 ? (
             <Badge variant="error">
               <FlagIcon />
@@ -703,11 +819,11 @@ function ChangeView({
             </NotePopover>
           </span>
         </div>
-        <h1 className="text-balance text-2xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight @xl:text-3xl">
           <Marked text={stepTitle(change, gt)} />
         </h1>
         {change.why.length > 0 ? (
-          <p className="max-w-2xl text-base text-muted-foreground sm:text-lg">
+          <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
             <T>
               Why:{" "}
               <Var>
@@ -760,7 +876,7 @@ function StepRow({
   children: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-2 border-t py-6 sm:grid-cols-[2.5rem_minmax(0,1fr)] sm:gap-4">
+    <div className="grid grid-cols-1 gap-2 border-t py-6 @xl:grid-cols-[2.5rem_minmax(0,1fr)] @xl:gap-4">
       <span className={cn("text-xl font-semibold tabular-nums", kindTextClass(kind))}>
         {String(number).padStart(2, "0")}
       </span>
@@ -849,7 +965,7 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
   return (
     <>
       {hasStory ? (
-        <div className="grid grid-cols-1 items-stretch gap-1 text-sm sm:grid-cols-[minmax(0,1fr)_1.75rem_minmax(0,1fr)] sm:text-base">
+        <div className="grid grid-cols-1 items-stretch gap-1 text-sm @xl:grid-cols-[minmax(0,1fr)_1.75rem_minmax(0,1fr)] @xl:text-base">
           <div className="flex flex-col gap-1 rounded-lg border px-4 py-3 text-muted-foreground">
             <span className="text-xs font-semibold">
               <T>Before</T>
@@ -857,7 +973,7 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
             {changePart.before.length > 0 ? <Marked text={changePart.before} /> : <T>Nothing</T>}
           </div>
           <span className="grid place-items-center text-muted-foreground">
-            <ArrowRightIcon className="size-4 max-sm:rotate-90" />
+            <ArrowRightIcon className="size-4 @max-xl:rotate-90" />
           </span>
           <div className="flex flex-col gap-1 rounded-lg bg-foreground/5 px-4 py-3">
             <span className="text-xs font-semibold text-muted-foreground">
@@ -871,7 +987,7 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
         <ScreenshotStage before={changePart.beforeImage} after={changePart.afterImage} />
       ) : null}
       {changePart.example ? (
-        <div className="flex items-baseline gap-3 text-sm sm:text-base">
+        <div className="flex items-baseline gap-3 text-sm @xl:text-base">
           <span className="shrink-0 text-xs font-semibold text-muted-foreground">
             <T>Example</T>
           </span>
@@ -924,8 +1040,8 @@ function ScreenshotStage({
   after: ChangeReviewImage | undefined;
 }) {
   return (
-    <figure className="flex flex-col gap-3 rounded-2xl bg-muted p-3 sm:p-5">
-      <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+    <figure className="flex flex-col gap-3 rounded-2xl bg-muted p-3 @xl:p-5">
+      <div className="grid grid-cols-1 items-start gap-4 @xl:grid-cols-2">
         <Screenshot image={before} label={<T>Before</T>} dashed />
         <Screenshot image={after} label={<T>After</T>} />
       </div>
@@ -1178,7 +1294,7 @@ function ReviewFooter({
   const gt = useGT();
   const requested = request !== null && request.trim().length > 0;
   return (
-    <footer className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-t px-4 py-3 sm:px-8">
+    <footer className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-t px-4 py-3 @xl:px-8">
       {request === null ? (
         <span />
       ) : (
@@ -1198,7 +1314,7 @@ function ReviewFooter({
           }
         >
           <FlagIcon />
-          <span className="max-sm:hidden">
+          <span className="@max-xl:hidden">
             {requested ? <T>Change requested</T> : <T>Request change</T>}
           </span>
         </NotePopover>
@@ -1208,14 +1324,14 @@ function ReviewFooter({
         <div className="flex gap-2">
           <Button
             variant="outline"
-            className={cn("w-28 max-sm:w-9", !hasPrevious && "invisible")}
+            className={cn("w-28 @max-xl:w-9", !hasPrevious && "invisible")}
             aria-label={gt`Previous change`}
             aria-hidden={!hasPrevious}
             disabled={!hasPrevious}
             onClick={onPrevious}
           >
             <ChevronLeftIcon />
-            <span className="max-sm:hidden">
+            <span className="@max-xl:hidden">
               <T>Previous</T>
             </span>
           </Button>
@@ -1229,7 +1345,7 @@ function ReviewFooter({
             <ChevronRightIcon />
           </Button>
         </div>
-        <span className="h-4 w-full max-w-full truncate text-end text-xs text-muted-foreground max-sm:max-w-46 sm:max-w-66">
+        <span className="h-4 w-full max-w-full truncate text-end text-xs text-muted-foreground @max-xl:max-w-46 @xl:max-w-66">
           {next ? plainText(stepTitle(next, gt)) : null}
         </span>
       </div>
@@ -1240,7 +1356,8 @@ function ReviewFooter({
 function FinishView({
   review,
   session,
-  sending,
+  approved,
+  busy,
   canSend,
   onGoTo,
   onNote,
@@ -1249,12 +1366,13 @@ function FinishView({
 }: {
   review: ChangeReview;
   session: ChangeReviewSession;
-  sending: boolean;
+  approved: boolean;
+  busy: boolean;
   canSend: boolean;
   onGoTo: (position: string) => void;
   onNote: (note: string) => void;
   onRequestChanges: () => void;
-  onApprove: () => void;
+  onApprove: (approved: boolean) => void;
 }) {
   const gt = useGT();
   const main = reviewSteps(review);
@@ -1268,25 +1386,25 @@ function FinishView({
   });
   const requestCount = feedback.filter((item) => item.request.length > 0).length;
   const commentCount = feedback.filter((item) => item.comment.length > 0).length;
-  const canRequest = hasFeedback(session) && canSend && !sending;
+  const canRequest = hasFeedback(session) && canSend && !busy;
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 sm:mt-10">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 @xl:mt-10">
       <section className="flex flex-col gap-3.5">
         <span className="text-sm text-muted-foreground">
           {viewedMain === main.length
             ? gt`All ${{ count: main.length }} changes viewed`
             : gt`${{ viewed: viewedMain }} of ${{ count: main.length }} changes viewed`}
         </span>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
-          {session.outcome?.kind === "approved" ? (
+        <h1 className="text-2xl font-semibold tracking-tight @xl:text-3xl">
+          {approved ? (
             <T>Approved</T>
-          ) : session.outcome?.kind === "requested" ? (
+          ) : session.requestedAt !== null ? (
             <T>Changes requested</T>
           ) : (
             <T>Ready to submit</T>
           )}
         </h1>
-        <p className="text-base text-muted-foreground sm:text-lg">
+        <p className="text-base text-muted-foreground @xl:text-lg">
           {gt`${plural(
             { count: commentCount },
             {
@@ -1356,26 +1474,34 @@ function FinishView({
           <Tooltip>
             <TooltipTrigger render={<span />}>
               <Button variant="outline" disabled={!canRequest} onClick={onRequestChanges}>
-                {sending ? <Spinner /> : null}
+                {busy ? <Spinner /> : null}
                 <T>Request changes</T>
               </Button>
             </TooltipTrigger>
             <TooltipPopup side="top">
-              {hasFeedback(session)
-                ? gt`Sends your requests, comments and note to the thread's agent as a new message.`
-                : gt`Add a change request, a comment or a note first.`}
+              {!canSend
+                ? gt`Open a thread to send your review to its agent.`
+                : hasFeedback(session)
+                  ? gt`Sends your requests, comments and note to this thread's agent as a new message.`
+                  : gt`Add a change request, a comment or a note first.`}
             </TooltipPopup>
           </Tooltip>
-          <Tooltip>
-            <TooltipTrigger render={<span />}>
-              <Button onClick={onApprove} disabled={sending}>
-                <T>Approve</T>
-              </Button>
-            </TooltipTrigger>
-            <TooltipPopup side="top">
-              {gt`Marks this review done. Nothing is sent to the agent.`}
-            </TooltipPopup>
-          </Tooltip>
+          {approved ? (
+            <Button variant="outline" onClick={() => onApprove(false)} disabled={busy}>
+              <T>Remove approval</T>
+            </Button>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger render={<span />}>
+                <Button onClick={() => onApprove(true)} disabled={busy}>
+                  <T>Approve</T>
+                </Button>
+              </TooltipTrigger>
+              <TooltipPopup side="top">
+                {gt`Marks these changes done until they change again. Nothing is sent to the agent.`}
+              </TooltipPopup>
+            </Tooltip>
+          )}
         </div>
       </div>
     </div>
@@ -1388,7 +1514,7 @@ function ReviewLoading({ generating }: { generating: boolean }) {
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner />
         {generating ? (
-          <T>Reading the thread's changes and writing the review. This can take a minute.</T>
+          <T>Reading the changes and writing the review. This can take a minute.</T>
         ) : (
           <T>Loading the review.</T>
         )}
@@ -1410,7 +1536,7 @@ function ReviewNotice({
   action?: ReactNode;
 }) {
   return (
-    <div className="mx-auto flex max-w-xl flex-col items-start gap-3 sm:mt-10">
+    <div className="mx-auto flex max-w-xl flex-col items-start gap-3 @xl:mt-10">
       <h1 className="text-xl font-semibold">{title}</h1>
       <p className="text-sm text-muted-foreground">{body}</p>
       {action}

@@ -1,4 +1,4 @@
-import { type ChangeReview, ThreadId } from "@t3tools/contracts";
+import { type ChangeReview, type ChangeReviewSource, ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -27,8 +27,8 @@ const hunk = (id: string, additions: number) => ({
 });
 
 const review: ChangeReview = {
-  threadId: ThreadId.make("thread-1"),
-  toTurnCount: 2,
+  projectId: ProjectId.make("project-1"),
+  sourceKey: "branch:feature/yearly",
   diffHash: "abc",
   generatedAt: "2026-12-12T00:00:00.000Z",
   source: "model",
@@ -140,6 +140,23 @@ describe("splitMarkedText", () => {
   });
 });
 
+const source: ChangeReviewSource = {
+  key: "branch:feature/yearly",
+  kind: "branch",
+  name: "feature/yearly",
+  branch: "feature/yearly",
+  worktreePath: "/work/yearly",
+  files: 2,
+  additions: 3,
+  deletions: 0,
+  uncommitted: false,
+  review: "agent",
+  steps: 2,
+  unviewed: 2,
+  approved: false,
+  generating: false,
+};
+
 describe("buildChangeRequestMessage", () => {
   it("lists requests, then comments, then the overall note", () => {
     const session = {
@@ -149,9 +166,9 @@ describe("buildChangeRequestMessage", () => {
       note: "Thanks!",
     };
     expect(hasFeedback(session)).toBe(true);
-    expect(buildChangeRequestMessage(review, session)).toBe(
+    expect(buildChangeRequestMessage(review, session, source)).toBe(
       [
-        "I reviewed the changes you made in this thread. Please update them as described below.",
+        "I reviewed the changes in branch `feature/yearly` (worktree at /work/yearly). Please update them as described below.",
         "",
         "## Changes to make",
         "",

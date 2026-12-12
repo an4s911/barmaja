@@ -29,15 +29,13 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 export function AppRouteModal({
   label,
   actionsRef,
-  fallbackHref,
   children,
 }: {
   label: string;
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
-  fallbackHref?: string;
   children: ReactNode;
 }) {
-  const closeAppModal = useCloseAppModal(fallbackHref);
+  const closeAppModal = useCloseAppModal();
   const [open, setOpen] = useState(true);
   // Text selection that ends on the backdrop is not a dismissal.
   const backdropPressRef = useRef(false);

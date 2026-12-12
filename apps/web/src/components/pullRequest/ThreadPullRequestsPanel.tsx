@@ -23,6 +23,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   LinkIcon,
+  ListChecksIcon,
   MoreHorizontalIcon,
   PlusIcon,
 } from "lucide-react";
@@ -46,6 +47,8 @@ import {
 } from "~/state/pullRequests";
 import { usePullRequestIntentPrefetch } from "./usePullRequestIntentPrefetch";
 import { cn } from "~/lib/utils";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { useChangeReviewPullRequests } from "../changeReview/useChangeReviewPullRequests";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import { useProjects, useServerConfigs, useThreadShell } from "~/state/entities";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
@@ -116,6 +119,8 @@ function LinkRowImpl({
   onSetWatching,
   onIntent,
   canStartWatch,
+  inChangeReview,
+  onToggleChangeReview,
 }: {
   line: PullRequestListLine;
   threadRef: ScopedThreadRef;
@@ -125,6 +130,9 @@ function LinkRowImpl({
   onSetWatching: ((link: ThreadPullRequestLink, watching: boolean) => void) | null;
   onIntent: (link: ThreadPullRequestLink | null) => void;
   canStartWatch: boolean;
+  /** Null while change review is off or still loading. */
+  inChangeReview: boolean | null;
+  onToggleChangeReview: (reference: PullRequestRef) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -350,6 +358,27 @@ function LinkRowImpl({
         )}
       >
         <span aria-hidden className="absolute inset-0 bg-accent/60" />
+        {inChangeReview !== null && reference !== null && open ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-micro"
+                aria-label={
+                  inChangeReview ? gt`Remove from change review` : gt`Add to change review`
+                }
+                aria-pressed={inChangeReview}
+                className="relative"
+                onClick={() => onToggleChangeReview(reference)}
+              />
+            }
+            label={
+              inChangeReview ? gt`In change review. Click to remove` : gt`Add to change review`
+            }
+          >
+            <ListChecksIcon className={cn("size-3.5", inChangeReview && "text-info-foreground")} />
+          </SharedTooltipTrigger>
+        ) : null}
         <Menu
           open={menuOpen}
           onOpenChange={(open) => {
@@ -469,6 +498,17 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
   const unlink = useAtomCommand(threadEnvironment.unlinkPullRequest, { reportFailure: true });
   const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });
   const capabilities = useServerConfigs().get(threadRef.environmentId)?.environment.capabilities;
+  const changeReview = useChangeReviewPullRequests(
+    threadRef.environmentId,
+    thread?.projectId ?? null,
+  );
+  const toggleChangeReview = useStableCallback((reference: PullRequestRef) => {
+    void changeReview?.toggle({
+      repository: reference.repository,
+      number: reference.number,
+      ...(reference.host ? { host: reference.host } : {}),
+    });
+  });
   const references = new Map(
     links.map((link) => [
       link,
@@ -620,6 +660,10 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
               onSetWatching={supportsWatch ? handleSetWatching : null}
               onIntent={intendLink}
               canStartWatch={canStartWatch}
+              inChangeReview={
+                changeReview === null || !changeReview.loaded ? null : changeReview.has(line.link)
+              }
+              onToggleChangeReview={toggleChangeReview}
             />
           )}
           estimatedItemSize={44}

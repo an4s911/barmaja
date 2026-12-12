@@ -11,6 +11,12 @@ export const layer = McpToolAccess.toLayer(ChangeReviewToolkit, {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadId = scope.thread?.threadId;
+      if (scope.changeReview !== true) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Change review is off in Settings.",
+        });
+      }
       if (threadId === undefined) {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",

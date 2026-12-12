@@ -1,31 +1,18 @@
-import type {
-  ChangeReview,
-  ChangeReviewChange,
-  ChangeReviewFile,
-  ChangeReviewHunk,
-  ChangeReviewPart,
+import {
+  type ChangeReview,
+  type ChangeReviewChange,
+  type ChangeReviewFile,
+  type ChangeReviewHunk,
+  type ChangeReviewPart,
+  type ChangeReviewProgress,
+  type ChangeReviewSource,
+  EMPTY_CHANGE_REVIEW_PROGRESS,
 } from "@t3tools/contracts";
 
-export interface ChangeReviewSession {
-  readonly viewed: ReadonlyArray<string>;
-  /** Change id → the reviewer's comment. */
-  readonly comments: Readonly<Record<string, string>>;
-  /** Change id → what the reviewer wants changed. */
-  readonly requests: Readonly<Record<string, string>>;
-  readonly note: string;
-  /** A change id, or `finish` for the summary page. */
-  readonly position: string | null;
-  readonly outcome: { readonly kind: "approved" | "requested"; readonly at: string } | null;
-}
+/** Where the reviewer is and what they wrote; the server keeps it per source and diff. */
+export type ChangeReviewSession = ChangeReviewProgress;
 
-export const EMPTY_CHANGE_REVIEW_SESSION: ChangeReviewSession = {
-  viewed: [],
-  comments: {},
-  requests: {},
-  note: "",
-  position: null,
-  outcome: null,
-};
+export const EMPTY_CHANGE_REVIEW_SESSION: ChangeReviewSession = EMPTY_CHANGE_REVIEW_PROGRESS;
 
 export const FINISH_POSITION = "finish";
 
@@ -110,6 +97,14 @@ export function currentPosition(review: ChangeReview, session: ChangeReviewSessi
   return steps.some((step) => step.id === session.position)
     ? (session.position as string)
     : (steps[0]?.id ?? FINISH_POSITION);
+}
+
+/** Whether any of a step's code is not committed yet. */
+export function stepHasUncommitted(review: ChangeReview, step: ReviewStep) {
+  const ids = new Set(step.parts.flatMap((part) => part.hunkIds));
+  return review.files.some((file) =>
+    file.hunks.some((hunk) => hunk.uncommitted === true && ids.has(hunk.id)),
+  );
 }
 
 export function reviewTotals(files: ReadonlyArray<ChangeReviewFile>) {
@@ -235,11 +230,37 @@ export function hasFeedback(session: ChangeReviewSession) {
   );
 }
 
+/** Names the reviewed changes for the agent, which may work somewhere else in the project. */
+export function describeSource(source: ChangeReviewSource) {
+  switch (source.kind) {
+    case "main":
+      return `${source.branch ? `\`${source.branch}\`` : "the main branch"} (not pushed yet)`;
+    case "pull-request": {
+      const pullRequest = source.pullRequest;
+      if (!pullRequest) return `pull request ${source.name}`;
+      return `pull request ${pullRequest.repository}#${pullRequest.number} ("${pullRequest.title}")${
+        source.branch ? ` on branch \`${source.branch}\`` : ""
+      }`;
+    }
+    default:
+      if (source.branch) {
+        return source.worktreePath
+          ? `branch \`${source.branch}\` (worktree at ${source.worktreePath})`
+          : `branch \`${source.branch}\``;
+      }
+      return source.worktreePath ? `the worktree at ${source.worktreePath}` : source.name;
+  }
+}
+
 /**
- * The follow-up message "Request changes" sends to the thread's agent. It stays English: it is
- * a prompt for the agent, not UI copy.
+ * The follow-up message "Request changes" sends to the open thread's agent. It stays English: it
+ * is a prompt for the agent, not UI copy.
  */
-export function buildChangeRequestMessage(review: ChangeReview, session: ChangeReviewSession) {
+export function buildChangeRequestMessage(
+  review: ChangeReview,
+  session: ChangeReviewSession,
+  source: ChangeReviewSource,
+) {
   const steps = reviewSteps(review);
   const numberOf = new Map(steps.map((change, index) => [change.id, index + 1]));
   const describe = (change: ChangeReviewChange) => {
@@ -253,7 +274,7 @@ export function buildChangeRequestMessage(review: ChangeReview, session: ChangeR
   const commented = steps.filter((change) => (session.comments[change.id] ?? "").trim().length > 0);
   const note = session.note.trim();
   const lines = [
-    "I reviewed the changes you made in this thread. Please update them as described below.",
+    `I reviewed the changes in ${describeSource(source)}. Please update them as described below.`,
     "",
   ];
   if (requested.length > 0) {

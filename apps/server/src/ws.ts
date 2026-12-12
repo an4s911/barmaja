@@ -4321,7 +4321,15 @@ export const layerWsRpc = (
           vcsProvisioning.initRepository(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
         [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
         [WS_METHODS.reviewGetDiffPreview]: (input) => review.getDiffPreview(input),
-        [WS_METHODS.changeReviewGet]: (input) => changeReviews.get(input),
+        [WS_METHODS.changeReviewSubscribeProject]: (input) => changeReviews.projectState(input),
+        [WS_METHODS.changeReviewSubscribeSource]: (input) => changeReviews.sourceState(input),
+        [WS_METHODS.changeReviewRefresh]: (input) => changeReviews.refresh(input),
+        [WS_METHODS.changeReviewGenerate]: (input) => changeReviews.generate(input),
+        [WS_METHODS.changeReviewUpdateProgress]: (input) => changeReviews.updateProgress(input),
+        [WS_METHODS.changeReviewApprove]: (input) => changeReviews.approve(input),
+        [WS_METHODS.changeReviewAddPullRequest]: (input) => changeReviews.addPullRequest(input),
+        [WS_METHODS.changeReviewRemovePullRequest]: (input) =>
+          changeReviews.removePullRequest(input),
         [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
         [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(

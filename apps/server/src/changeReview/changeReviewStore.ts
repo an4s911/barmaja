@@ -1,6 +1,8 @@
 import {
   ChangeReview,
   ChangeReviewError,
+  ChangeReviewProgress,
+  ChangeReviewPullRequestRef,
   type ChangeReviewImage,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type ThreadId,
@@ -17,38 +19,58 @@ import { SavedAgentReview } from "./agentReview.ts";
 
 const SCREENSHOT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 
-/** Barmaja: a thread's saved reviews, one JSON file per thread beside the attachments. */
-export const StoredReviews = Schema.Struct({
+/** Barmaja: what one source of a project's change review keeps between visits. */
+export const StoredSource = Schema.Struct({
   agent: Schema.NullOr(SavedAgentReview),
   generated: Schema.NullOr(ChangeReview),
+  /** Review id (its diff hash) → the reviewer's progress through it. */
+  progress: Schema.Record(Schema.String, ChangeReviewProgress),
+  /** The source's diff hash when it was approved; a new diff brings it back. */
+  approvedDiffHash: Schema.NullOr(Schema.String),
 });
-export type StoredReviews = typeof StoredReviews.Type;
-const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredReviews));
-const encodeStored = Schema.encodeSync(Schema.fromJsonString(StoredReviews));
-export const EMPTY_STORED: StoredReviews = { agent: null, generated: null };
+export type StoredSource = typeof StoredSource.Type;
+
+export const EMPTY_STORED_SOURCE: StoredSource = {
+  agent: null,
+  generated: null,
+  progress: {},
+  approvedDiffHash: null,
+};
+
+/** A project's change review: its sources' saved state and the PRs added to it. */
+export const StoredProject = Schema.Struct({
+  sources: Schema.Record(Schema.String, StoredSource),
+  pullRequests: Schema.Array(
+    Schema.Struct({ ...ChangeReviewPullRequestRef.fields, addedAt: Schema.String }),
+  ),
+});
+export type StoredProject = typeof StoredProject.Type;
+const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredProject));
+const encodeStored = Schema.encodeSync(Schema.fromJsonString(StoredProject));
+export const EMPTY_STORED: StoredProject = { sources: {}, pullRequests: [] };
 
 const storeFailure = (cause: unknown) =>
   new ChangeReviewError({ message: "The saved review could not be read or written.", cause });
 
 const storePath = Effect.fn("ChangeReviewStore.storePath")(function* (
   storeDir: string,
-  threadId: ThreadId,
+  projectId: string,
 ) {
   const path = yield* Path.Path;
   const hash = yield* (yield* Digest.Digest).digestHex(
     Digest.sha256,
-    new TextEncoder().encode(threadId),
+    new TextEncoder().encode(projectId),
   );
   return path.join(storeDir, `${hash.slice(0, 32)}.json`);
 });
 
 export const readStored = Effect.fn("ChangeReviewStore.read")(function* (
   storeDir: string,
-  threadId: ThreadId,
+  projectId: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const text = yield* fileSystem
-    .readFileString(yield* storePath(storeDir, threadId))
+    .readFileString(yield* storePath(storeDir, projectId))
     .pipe(Effect.option);
   return Option.match(text, {
     onNone: () => EMPTY_STORED,
@@ -59,11 +81,11 @@ export const readStored = Effect.fn("ChangeReviewStore.read")(function* (
 /** Callers serialize writes per server, so one temp file per thread is enough. */
 export const writeStored = Effect.fn("ChangeReviewStore.write")(function* (
   storeDir: string,
-  threadId: ThreadId,
-  stored: StoredReviews,
+  projectId: string,
+  stored: StoredProject,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const file = yield* storePath(storeDir, threadId);
+  const file = yield* storePath(storeDir, projectId);
   // Written beside and renamed over, so a crash never leaves half a review.
   const temporary = `${file}.tmp`;
   yield* fileSystem.makeDirectory(storeDir, { recursive: true });

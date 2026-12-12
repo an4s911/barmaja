@@ -97,7 +97,6 @@ import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
 import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
 import { useDiffWorkerPool, useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
 import { DiffStatLabel } from "./chat/DiffStatLabel";
-import { ChangeReviewButton } from "./changeReview/ChangeReviewButton";
 import { AnnotatableCodeView, type AnnotatableCodeViewHandle } from "./diffs/AnnotatableCodeView";
 import { DiffFileTree } from "./diffs/DiffFileTree";
 import { FileExplorerPane } from "./files/FileExplorerPane";
@@ -1743,7 +1742,6 @@ export default function DiffPanel({
             />
           </span>
         ) : null}
-        {threadRef && latestTurn ? <ChangeReviewButton threadRef={threadRef} /> : null}
         {canRefreshGitDiff && (
           <SharedTooltipTrigger
             render={

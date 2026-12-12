@@ -199,7 +199,17 @@ import {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
 } from "./review.ts";
-import { ChangeReview, ChangeReviewError, ChangeReviewGetInput } from "./changeReview.ts";
+import {
+  ChangeReviewApproveInput,
+  ChangeReviewError,
+  ChangeReviewGenerateInput,
+  ChangeReviewProgressInput,
+  ChangeReviewProjectInput,
+  ChangeReviewProjectState,
+  ChangeReviewPullRequestInput,
+  ChangeReviewSourceInput,
+  ChangeReviewSourceState,
+} from "./changeReview.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
@@ -593,7 +603,14 @@ export const WS_METHODS = {
   reviewGetDiffPreview: "review.getDiffPreview",
   reviewGetDiffFileContents: "review.getDiffFileContents",
   // Barmaja: change review
-  changeReviewGet: "changeReview.get",
+  changeReviewSubscribeProject: "changeReview.subscribeProject",
+  changeReviewSubscribeSource: "changeReview.subscribeSource",
+  changeReviewRefresh: "changeReview.refresh",
+  changeReviewGenerate: "changeReview.generate",
+  changeReviewUpdateProgress: "changeReview.updateProgress",
+  changeReviewApprove: "changeReview.approve",
+  changeReviewAddPullRequest: "changeReview.addPullRequest",
+  changeReviewRemovePullRequest: "changeReview.removePullRequest",
 
   terminalOpen: "terminal.open",
   terminalAttach: "terminal.attach",
@@ -2126,10 +2143,51 @@ const WsReviewGetDiffPreviewRpc = Rpc.make(WS_METHODS.reviewGetDiffPreview, {
   error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
 });
 
-const WsChangeReviewGetRpc = Rpc.make(WS_METHODS.changeReviewGet, {
-  payload: ChangeReviewGetInput,
-  success: ChangeReview,
-  error: Schema.Union([ChangeReviewError, EnvironmentAuthorizationError]),
+const ChangeReviewRpcError = Schema.Union([ChangeReviewError, EnvironmentAuthorizationError]);
+
+const WsChangeReviewSubscribeProjectRpc = Rpc.make(WS_METHODS.changeReviewSubscribeProject, {
+  payload: ChangeReviewProjectInput,
+  success: ChangeReviewProjectState,
+  error: ChangeReviewRpcError,
+  stream: true,
+});
+
+const WsChangeReviewSubscribeSourceRpc = Rpc.make(WS_METHODS.changeReviewSubscribeSource, {
+  payload: ChangeReviewSourceInput,
+  success: ChangeReviewSourceState,
+  error: ChangeReviewRpcError,
+  stream: true,
+});
+
+const WsChangeReviewRefreshRpc = Rpc.make(WS_METHODS.changeReviewRefresh, {
+  payload: ChangeReviewProjectInput,
+  error: ChangeReviewRpcError,
+});
+
+// Starts generation and returns; the review reaches subscribers when it is written.
+const WsChangeReviewGenerateRpc = Rpc.make(WS_METHODS.changeReviewGenerate, {
+  payload: ChangeReviewGenerateInput,
+  error: ChangeReviewRpcError,
+});
+
+const WsChangeReviewUpdateProgressRpc = Rpc.make(WS_METHODS.changeReviewUpdateProgress, {
+  payload: ChangeReviewProgressInput,
+  error: ChangeReviewRpcError,
+});
+
+const WsChangeReviewApproveRpc = Rpc.make(WS_METHODS.changeReviewApprove, {
+  payload: ChangeReviewApproveInput,
+  error: ChangeReviewRpcError,
+});
+
+const WsChangeReviewAddPullRequestRpc = Rpc.make(WS_METHODS.changeReviewAddPullRequest, {
+  payload: ChangeReviewPullRequestInput,
+  error: ChangeReviewRpcError,
+});
+
+const WsChangeReviewRemovePullRequestRpc = Rpc.make(WS_METHODS.changeReviewRemovePullRequest, {
+  payload: ChangeReviewPullRequestInput,
+  error: ChangeReviewRpcError,
 });
 
 const WsReviewGetDiffFileContentsRpc = Rpc.make(WS_METHODS.reviewGetDiffFileContents, {
@@ -2920,7 +2978,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsInitRpc,
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
-  WsChangeReviewGetRpc,
+  WsChangeReviewSubscribeProjectRpc,
+  WsChangeReviewSubscribeSourceRpc,
+  WsChangeReviewRefreshRpc,
+  WsChangeReviewGenerateRpc,
+  WsChangeReviewUpdateProgressRpc,
+  WsChangeReviewApproveRpc,
+  WsChangeReviewAddPullRequestRpc,
+  WsChangeReviewRemovePullRequestRpc,
   WsReviewGetDiffFileContentsRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,

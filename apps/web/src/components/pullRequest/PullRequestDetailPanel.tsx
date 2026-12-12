@@ -18,6 +18,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   type EnvironmentId,
+  type ProjectId,
   type PullRequestAction,
   type PullRequestDetail,
   type PullRequestMergeMethod,
@@ -85,6 +86,7 @@ import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { PullRequestThreadLinks } from "./PullRequestThreadLinks";
+import { ChangeReviewPullRequestButton } from "../changeReview/ChangeReviewPullRequestButton";
 import { vcsEnvironment } from "~/state/vcs";
 import { RelativeTime } from "~/components/RelativeTime";
 import { useUiStateStore } from "~/uiStateStore";
@@ -406,6 +408,7 @@ export function PullRequestDetailPanel({
   onRevealSettled,
   initialTab = "summary",
   onTabChange,
+  changeReviewProjectId = null,
 }: {
   environmentId: EnvironmentId;
   shortcutsEnabled: boolean;
@@ -436,6 +439,8 @@ export function PullRequestDetailPanel({
   onRevealSettled?: ((revealUrl: string) => void) | undefined;
   initialTab?: PullRequestDetailTab;
   onTabChange?: ((tab: PullRequestDetailTab) => void) | undefined;
+  /** Barmaja: the thread's project, offering this pull request to its change review. */
+  changeReviewProjectId?: ProjectId | null;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -1799,6 +1804,13 @@ export function PullRequestDetailPanel({
           {detail ? (
             <>
               {detail.visibility === "private" ? <PullRequestPrivateBadge /> : null}
+              {changeReviewProjectId !== null && detail.state === "open" ? (
+                <ChangeReviewPullRequestButton
+                  environmentId={environmentId}
+                  projectId={changeReviewProjectId}
+                  reference={reference}
+                />
+              ) : null}
               {context === "page" ? (
                 <PullRequestThreadLinks
                   display="count"

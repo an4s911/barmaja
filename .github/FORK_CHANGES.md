@@ -22,18 +22,24 @@ A **Terminal: Toggle Maximized** keybinding command (Settings → Keybindings, u
 
 ### Change review
 
-Review a thread's changes one logical change at a time instead of file by file. Open it with the review button in the diff panel, or **Review thread changes** in the command palette. Each change has a plain explanation, before and after notes, and the code (collapsed, with line numbers). Visual changes can show **Before** and **After** screenshots side by side. Minor edits such as wiring, renames, copy, and tests are gathered into one **Minor changes** step at the end. Use **Previous** and **Next** (or the arrow keys) to move between changes, or click a step in the progress bar.
+Review a project's changes one logical change at a time instead of file by file. It is off by default: turn on **Change review** in Settings → Threads. Then open it from the right panel's **+** menu (**Change review**) or **Open change review** in the command palette.
 
-The thread's agent writes the review as it works: after each turn that changed files it saves that turn's changes with the `t3_change_review_save` tool, taking before screenshots before it edits anything visual. A change the agent revises keeps its place, gets an **Updated** tag, and counts as not viewed again. Details shows how often and when it was last updated.
+The panel lists everything in the project waiting for review: changes not pushed yet, each worktree and branch not merged into main, and pull requests you added. Each row shows its size, whether its review was saved by an agent or generated, and how many steps you have not viewed. An amber dot marks changes that are not committed yet. Approved rows move to **Approved** at the bottom and come back when their code changes; merged branches and closed pull requests drop out. The list updates when a turn ends, or with **Refresh**.
 
-On each change you can leave a comment or request a change. **Finish review** shows what you left. **Request changes** queues one structured message to the thread's agent. **Approve** only marks the review done and sends nothing.
+Pick a row to walk its changes. Each change has a plain explanation, before and after notes, and the code (collapsed, with line numbers). Visual changes can show **Before** and **After** screenshots side by side. Minor edits are gathered into one **Minor changes** step at the end. Use **Previous** and **Next** (or the arrow keys) to move between changes, or click a step in the progress bar.
+
+Agents write the review as they work: after each turn that changed files, the agent saves that turn's changes with the `t3_change_review_save` tool, and they join the review of the branch or worktree it works in. A change the agent revises keeps its place, gets an **Updated** tag, and counts as not viewed again.
+
+On each change you can leave a comment or request a change. **Finish** shows what you left. **Request changes** queues one message to the thread you have open, naming the changes it is about. **Approve** only marks those changes done and sends nothing; **Remove approval** undoes it.
+
+To review a pull request, click **Add to change review** in its header, or the checklist icon on its row in a thread's linked items. Click **In change review** to take it out again.
 
 Good to know:
 
-- When the agent saved no review, **Generate review** asks the **Change review model** (Settings → Threads; off by default, so your text generation model is used) to group the thread's full diff. Nothing is generated until you click it, and it can cost money with a paid provider. Generated reviews have no screenshots.
-- When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Regenerate** writes a fresh review with the model. If the model is unavailable, the review falls back to one change per file.
-- Reviews are stored with the thread on the server, so they survive restarts and show on every device. Your progress, comments, and requests are saved in the browser.
-- Agents only call the tool when they follow its instructions; ask the agent to "save a change review" if it skips one.
+- When no agent saved a review, **Generate review** asks the **Change review model** (Settings → Threads; off by default, so your text generation model is used) to group the diff. It runs in the background, and nothing is generated until you click it. It can cost money with a paid provider. Generated reviews have no screenshots.
+- When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Regenerate** writes a fresh review. Saved changes whose code is gone are hidden.
+- Reviews, your progress and approvals are stored per project on the server, so they show on every device.
+- While change review is off, agents do not see the `t3_change_review_save` tool.
 - Web and desktop only.
 
 ### Upstream sync warning on the update button

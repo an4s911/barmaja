@@ -177,44 +177,54 @@ function partHunks(files: ReadonlyArray<ChangeReviewFile>, part: SavedAgentPart)
 }
 
 /**
- * The saved review against the thread's current diff. Edits it does not describe show as extra
- * changes at the end, and make the review outdated.
+ * The saved review against the source's current diff. Changes whose code is no longer in the
+ * diff (pushed, merged or reverted) are hidden; edits no change describes show as extra changes
+ * at the end and make the review outdated. Null when no saved change is left to show.
  */
 export function materializeAgentReview(
   saved: SavedAgentReview,
   files: ReadonlyArray<ChangeReviewFile>,
-): { readonly changes: Array<ChangeReviewChange>; readonly outdated: boolean } {
+): { readonly changes: Array<ChangeReviewChange>; readonly outdated: boolean } | null {
   const coveredHunks = new Set<string>();
   const coveredPaths = new Set<string>();
-  const changes: Array<ChangeReviewChange> = saved.changes.map((change) => ({
-    id: change.id,
-    kind: change.kind,
-    ...(change.secondaryKind === undefined ? {} : { secondaryKind: change.secondaryKind }),
-    title: change.title,
-    why: change.why,
-    details: change.details,
-    ...(change.updateCount > 0
-      ? { updates: { count: change.updateCount, lastAt: change.updatedAt } }
-      : {}),
-    parts: change.parts.map((part) => {
+  const changes: Array<ChangeReviewChange> = [];
+  for (const change of saved.changes) {
+    const parts = change.parts.flatMap((part) => {
       const { ids, paths } = partHunks(files, part);
+      if (ids.length === 0 && paths.length === 0) return [];
       for (const id of ids) coveredHunks.add(id);
       for (const path of paths) coveredPaths.add(path);
-      return {
-        // Hunkless files (binary, rename only) are matched by a part titled with their path.
-        title: part.title,
-        before: part.before,
-        after: part.after,
-        ...(part.example === undefined ? {} : { example: part.example }),
-        hunkIds: [...new Set(ids)],
-        ...(part.beforeImage === undefined ? {} : { beforeImage: part.beforeImage }),
-        ...(part.afterImage === undefined ? {} : { afterImage: part.afterImage }),
-      };
-    }),
-  }));
+      return [
+        {
+          title: part.title,
+          before: part.before,
+          after: part.after,
+          ...(part.example === undefined ? {} : { example: part.example }),
+          hunkIds: [...new Set(ids)],
+          ...(part.beforeImage === undefined ? {} : { beforeImage: part.beforeImage }),
+          ...(part.afterImage === undefined ? {} : { afterImage: part.afterImage }),
+        },
+      ];
+    });
+    if (parts.length === 0) continue;
+    changes.push({
+      id: change.id,
+      kind: change.kind,
+      ...(change.secondaryKind === undefined ? {} : { secondaryKind: change.secondaryKind }),
+      title: change.title,
+      why: change.why,
+      details: change.details,
+      ...(change.updateCount > 0
+        ? { updates: { count: change.updateCount, lastAt: change.updatedAt } }
+        : {}),
+      parts,
+    });
+  }
+  if (changes.length === 0) return null;
   let extra = 0;
   for (const file of files) {
     const left = file.hunks.filter((hunk) => !coveredHunks.has(hunk.id));
+    // Hunkless files (binary, rename only) count as covered when a part names their path.
     const uncovered = file.hunks.length > 0 ? left.length > 0 : !coveredPaths.has(file.path);
     if (!uncovered) continue;
     extra += 1;

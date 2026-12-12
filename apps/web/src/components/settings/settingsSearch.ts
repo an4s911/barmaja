@@ -1078,6 +1078,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "change-review",
+    title: msg("Change review"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("change review review changes approve request changes pull request")],
+  },
+  {
     id: "change-review-model",
     title: msg("Change review model"),
     to: "/settings/threads",

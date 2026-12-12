@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -9,9 +9,18 @@ import * as Path from "effect/Path";
 
 import { applyAgentSave, materializeAgentReview, type ResolvedAgentChange } from "./agentReview.ts";
 import { parseReviewDiff } from "./changeReviewDiff.ts";
-import { copyScreenshot, readStored, writeStored } from "./changeReviewStore.ts";
+import { markUncommitted } from "./changeReviewSources.ts";
+import {
+  copyScreenshot,
+  EMPTY_STORED,
+  EMPTY_STORED_SOURCE,
+  readStored,
+  writeStored,
+} from "./changeReviewStore.ts";
 
 const threadId = ThreadId.make("thread-review");
+const projectId = ProjectId.make("project-review");
+const sourceKey = "branch:feature/yearly";
 
 const files = parseReviewDiff({
   diff: [
@@ -50,10 +59,7 @@ describe("change review store", () => {
       const attachmentsDir = path.join(baseDir, "attachments");
       yield* fs.writeFileString(path.join(baseDir, "after.png"), "after");
 
-      assert.deepStrictEqual(yield* readStored(storeDir, threadId), {
-        agent: null,
-        generated: null,
-      });
+      assert.deepStrictEqual(yield* readStored(storeDir, projectId), EMPTY_STORED);
 
       const afterImage = yield* copyScreenshot({
         attachmentsDir,
@@ -86,13 +92,18 @@ describe("change review store", () => {
       );
       assert.isTrue(first.ok);
       if (!first.ok) return;
-      yield* writeStored(storeDir, threadId, { agent: first.review, generated: null });
+      yield* writeStored(storeDir, projectId, {
+        ...EMPTY_STORED,
+        sources: { [sourceKey]: { ...EMPTY_STORED_SOURCE, agent: first.review } },
+      });
 
       // price.ts is not described yet, so it is listed at the end and the review is outdated.
-      const stored = yield* readStored(storeDir, threadId);
-      assert.isNotNull(stored.agent);
-      if (stored.agent === null) return;
-      const shown = materializeAgentReview(stored.agent, files);
+      const stored = (yield* readStored(storeDir, projectId)).sources[sourceKey]?.agent ?? null;
+      assert.isNotNull(stored);
+      if (stored === null) return;
+      const shown = materializeAgentReview(stored, files);
+      assert.isNotNull(shown);
+      if (shown === null) return;
       assert.deepStrictEqual(
         shown.changes.map((item) => item.id),
         ["a1", "c1"],
@@ -101,7 +112,7 @@ describe("change review store", () => {
       assert.deepStrictEqual(shown.changes[0]?.parts[0]?.afterImage, afterImage);
 
       const second = applyAgentSave(
-        stored.agent,
+        stored,
         {
           changes: [
             change("Yearly prices only", "src/Pricing.tsx", "a1"),
@@ -113,6 +124,8 @@ describe("change review store", () => {
       assert.isTrue(second.ok);
       if (!second.ok) return;
       const updated = materializeAgentReview(second.review, files);
+      assert.isNotNull(updated);
+      if (updated === null) return;
       assert.deepStrictEqual(
         updated.changes.map((item) => [item.id, item.title, item.updates?.count ?? 0]),
         [
@@ -129,6 +142,42 @@ describe("change review store", () => {
         "2026-12-12T12:00:00.000Z",
       );
       assert.isFalse(unknown.ok);
+
+      // Once none of the described code is in the diff, there is no saved review to show.
+      const unrelated = parseReviewDiff({
+        diff: [
+          "diff --git a/README.md b/README.md",
+          "--- a/README.md",
+          "+++ b/README.md",
+          "@@ -1 +1 @@",
+          "-old",
+          "+new",
+          "",
+        ].join("\n"),
+      }).files;
+      assert.isNull(materializeAgentReview(second.review, unrelated));
     }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))),
   );
+});
+
+describe("markUncommitted", () => {
+  it("marks only the hunks whose new lines overlap an uncommitted edit", () => {
+    const diff = (hunks: ReadonlyArray<string>) =>
+      parseReviewDiff({
+        diff: [
+          "diff --git a/src/a.ts b/src/a.ts",
+          "--- a/src/a.ts",
+          "+++ b/src/a.ts",
+          ...hunks,
+          "",
+        ].join("\n"),
+      }).files;
+    const branch = diff(["@@ -1 +1 @@", "-a", "+b", "@@ -40 +40 @@", "-c", "+d"]);
+    const pending = diff(["@@ -40 +40 @@", "-c", "+d"]);
+    const marked = markUncommitted(branch, pending);
+    assert.deepStrictEqual(
+      marked[0]?.hunks.map((hunk) => hunk.uncommitted === true),
+      [false, true],
+    );
+  });
 });

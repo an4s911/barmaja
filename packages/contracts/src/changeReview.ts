@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-/** Barmaja: a human review of what an agent changed in one thread, split into logical changes. */
+/** Barmaja: a human review of one source of a project's changes, split into logical changes. */
 
 export const ChangeReviewKind = Schema.Literals(["logic", "visual", "minor"]);
 export type ChangeReviewKind = typeof ChangeReviewKind.Type;
@@ -18,6 +18,8 @@ export const ChangeReviewHunk = Schema.Struct({
   deletions: NonNegativeInt,
   /** The body was cut to keep the review small. */
   truncated: Schema.optionalKey(Schema.Boolean),
+  /** Lines in this hunk are edits not committed yet. */
+  uncommitted: Schema.optionalKey(Schema.Boolean),
 });
 export type ChangeReviewHunk = typeof ChangeReviewHunk.Type;
 
@@ -65,13 +67,13 @@ export const ChangeReviewChange = Schema.Struct({
 export type ChangeReviewChange = typeof ChangeReviewChange.Type;
 
 export const ChangeReview = Schema.Struct({
-  threadId: ThreadId,
-  toTurnCount: NonNegativeInt,
+  projectId: ProjectId,
+  sourceKey: TrimmedNonEmptyString,
   /** Identifies the diff the review describes; a new diff gets a new review. */
   diffHash: TrimmedNonEmptyString,
   generatedAt: Schema.String,
   /**
-   * `agent` was saved turn by turn by the thread's agent; `model` and `fallback` were generated
+   * `agent` was saved turn by turn by the agents working on the source; `model` and `fallback` were generated
    * (fallback: one change per file); `none` means nothing is saved and nothing was generated yet.
    */
   source: Schema.Literals(["agent", "model", "fallback", "none"]),
@@ -87,14 +89,150 @@ export const ChangeReview = Schema.Struct({
 });
 export type ChangeReview = typeof ChangeReview.Type;
 
-export const ChangeReviewGetInput = Schema.Struct({
-  threadId: ThreadId,
-  /** Write a review with the change review model when none is saved for this diff. */
-  generate: Schema.optionalKey(Schema.Boolean),
-  /** Write a new review with the change review model, replacing what is shown. */
-  regenerate: Schema.optionalKey(Schema.Boolean),
+export const ChangeReviewSourceKind = Schema.Literals(["main", "branch", "pull-request"]);
+export type ChangeReviewSourceKind = typeof ChangeReviewSourceKind.Type;
+
+export const ChangeReviewPullRequestRef = Schema.Struct({
+  repository: TrimmedNonEmptyString,
+  number: PositiveInt,
+  host: Schema.optionalKey(TrimmedNonEmptyString),
 });
-export type ChangeReviewGetInput = typeof ChangeReviewGetInput.Type;
+export type ChangeReviewPullRequestRef = typeof ChangeReviewPullRequestRef.Type;
+
+/** One row of a project's change review: the main branch, a branch or worktree, or a PR. */
+export const ChangeReviewSource = Schema.Struct({
+  key: TrimmedNonEmptyString,
+  kind: ChangeReviewSourceKind,
+  name: TrimmedNonEmptyString,
+  branch: Schema.optionalKey(TrimmedNonEmptyString),
+  worktreePath: Schema.optionalKey(TrimmedNonEmptyString),
+  pullRequest: Schema.optionalKey(
+    Schema.Struct({
+      ...ChangeReviewPullRequestRef.fields,
+      title: Schema.String,
+      url: Schema.String,
+    }),
+  ),
+  files: NonNegativeInt,
+  additions: NonNegativeInt,
+  deletions: NonNegativeInt,
+  /** Some of the source's changes are not committed yet. */
+  uncommitted: Schema.Boolean,
+  review: Schema.Literals(["agent", "generated", "none"]),
+  /** Steps a reviewer walks, and how many of them are not viewed yet. */
+  steps: NonNegativeInt,
+  unviewed: NonNegativeInt,
+  approved: Schema.Boolean,
+  generating: Schema.Boolean,
+  outdated: Schema.optionalKey(Schema.Boolean),
+});
+export type ChangeReviewSource = typeof ChangeReviewSource.Type;
+
+export const ChangeReviewProjectState = Schema.Struct({
+  projectId: ProjectId,
+  computedAt: Schema.String,
+  sources: Schema.Array(ChangeReviewSource),
+  /** The project's sources could not be read, e.g. it is not a Git repository. */
+  error: Schema.optionalKey(Schema.String),
+});
+export type ChangeReviewProjectState = typeof ChangeReviewProjectState.Type;
+
+/** A reviewer's progress through one review; kept on the server so every device shares it. */
+export const ChangeReviewProgress = Schema.Struct({
+  viewed: Schema.Array(Schema.String),
+  /** Change id → the reviewer's comment. */
+  comments: Schema.Record(Schema.String, Schema.String),
+  /** Change id → what the reviewer wants changed. */
+  requests: Schema.Record(Schema.String, Schema.String),
+  note: Schema.String,
+  /** A change id, or `finish` for the summary page. */
+  position: Schema.NullOr(Schema.String),
+  requestedAt: Schema.NullOr(Schema.String),
+});
+export type ChangeReviewProgress = typeof ChangeReviewProgress.Type;
+
+export const EMPTY_CHANGE_REVIEW_PROGRESS: ChangeReviewProgress = {
+  viewed: [],
+  comments: {},
+  requests: {},
+  note: "",
+  position: null,
+  requestedAt: null,
+};
+
+export const ChangeReviewSourceState = Schema.Struct({
+  projectId: ProjectId,
+  sourceKey: TrimmedNonEmptyString,
+  /** Null once the source left the project's list (merged, closed, removed). */
+  source: Schema.NullOr(ChangeReviewSource),
+  review: Schema.NullOr(ChangeReview),
+  progress: ChangeReviewProgress,
+  generating: Schema.Boolean,
+  error: Schema.optionalKey(Schema.String),
+});
+export type ChangeReviewSourceState = typeof ChangeReviewSourceState.Type;
+
+export const ChangeReviewProjectInput = Schema.Struct({ projectId: ProjectId });
+export type ChangeReviewProjectInput = typeof ChangeReviewProjectInput.Type;
+
+export const ChangeReviewSourceInput = Schema.Struct({
+  projectId: ProjectId,
+  sourceKey: TrimmedNonEmptyString,
+});
+export type ChangeReviewSourceInput = typeof ChangeReviewSourceInput.Type;
+
+export const ChangeReviewGenerateInput = Schema.Struct({
+  ...ChangeReviewSourceInput.fields,
+  /** Replace a review already generated or saved for this diff. */
+  regenerate: Schema.Boolean,
+});
+export type ChangeReviewGenerateInput = typeof ChangeReviewGenerateInput.Type;
+
+export const ChangeReviewProgressInput = Schema.Struct({
+  ...ChangeReviewSourceInput.fields,
+  /** The review the progress belongs to; a newer review starts with its own. */
+  diffHash: TrimmedNonEmptyString,
+  progress: ChangeReviewProgress,
+});
+export type ChangeReviewProgressInput = typeof ChangeReviewProgressInput.Type;
+
+export const ChangeReviewApproveInput = Schema.Struct({
+  ...ChangeReviewSourceInput.fields,
+  approved: Schema.Boolean,
+});
+export type ChangeReviewApproveInput = typeof ChangeReviewApproveInput.Type;
+
+export const ChangeReviewPullRequestInput = Schema.Struct({
+  projectId: ProjectId,
+  pullRequest: ChangeReviewPullRequestRef,
+});
+export type ChangeReviewPullRequestInput = typeof ChangeReviewPullRequestInput.Type;
+
+export const changeReviewPullRequestKey = (pullRequest: ChangeReviewPullRequestRef) =>
+  `pr:${pullRequest.host ?? ""}:${pullRequest.repository}#${pullRequest.number}`;
+
+export const MINOR_CHANGE_REVIEW_STEP_ID = "minor";
+
+/** What marks a step viewed; each update makes a new key, so an updated step is unviewed again. */
+export const changeReviewViewKey = (id: string, updates: number) =>
+  updates === 0 ? id : `${id}@${updates}`;
+
+/** The view keys of a review's steps: its main changes in order, then one step for all minor ones. */
+export function changeReviewStepKeys(changes: ReadonlyArray<ChangeReviewChange>): Array<string> {
+  const keys = changes
+    .filter((change) => change.kind !== "minor")
+    .map((change) => changeReviewViewKey(change.id, change.updates?.count ?? 0));
+  const minor = changes.filter((change) => change.kind === "minor");
+  if (minor.length > 0) {
+    keys.push(
+      changeReviewViewKey(
+        MINOR_CHANGE_REVIEW_STEP_ID,
+        minor.reduce((sum, change) => sum + (change.updates?.count ?? 0), 0),
+      ),
+    );
+  }
+  return keys;
+}
 
 export class ChangeReviewError extends Schema.TaggedError<ChangeReviewError>()(
   "ChangeReviewError",

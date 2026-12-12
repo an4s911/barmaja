@@ -1,69 +1,35 @@
-import type { ChangeReview } from "@t3tools/contracts";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
 
-import { resolveStorage } from "../../lib/storage";
-import { type ChangeReviewSession, EMPTY_CHANGE_REVIEW_SESSION } from "./changeReview.logic";
+import type { ChangeReviewSession } from "./changeReview.logic";
 
-// Sessions are keyed by environment, thread and diff hash, so a new diff starts a new review.
-const MAX_SESSIONS = 20;
-
-interface ChangeReviewStore {
-  readonly sessions: Readonly<Record<string, ChangeReviewSession & { readonly touchedAt: number }>>;
-  readonly update: (
-    key: string,
-    change: (session: ChangeReviewSession) => Partial<ChangeReviewSession>,
-  ) => void;
-}
-
-export function changeReviewSessionKey(environmentId: string, threadId: string, diffHash: string) {
-  return `${environmentId}:${threadId}:${diffHash}`;
-}
-
-export const useChangeReviewStore = create<ChangeReviewStore>()(
-  persist(
-    (set) => ({
-      sessions: {},
-      update: (key, change) =>
-        set((state) => {
-          const previous = state.sessions[key] ?? EMPTY_CHANGE_REVIEW_SESSION;
-          const next = { ...previous, ...change(previous), touchedAt: Date.now() };
-          const entries = Object.entries({ ...state.sessions, [key]: next })
-            .toSorted(([, left], [, right]) => right.touchedAt - left.touchedAt)
-            .slice(0, MAX_SESSIONS);
-          return { sessions: Object.fromEntries(entries) };
-        }),
-    }),
-    {
-      name: "barmaja:change-review:v1",
-      version: 1,
-      storage: createJSONStorage(() =>
-        resolveStorage(typeof window === "undefined" ? undefined : window.localStorage),
-      ),
-      partialize: (state) => ({ sessions: state.sessions }),
-    },
-  ),
-);
-
-export type ChangeReviewLoad =
-  | { readonly status: "loading"; readonly generating?: boolean }
-  | { readonly status: "ready"; readonly review: ChangeReview }
-  | { readonly status: "error"; readonly message: string };
-
-// Loaded reviews hold their diff hunks, so only the last few stay in memory.
-const MAX_LOADED_REVIEWS = 4;
-
-/** The last review loaded per thread, so reopening one shows it while it is checked again. */
-export const useChangeReviewLoadStore = create<{
-  readonly loads: ReadonlyArray<readonly [string, ChangeReviewLoad]>;
-  readonly setLoad: (threadKey: string, load: ChangeReviewLoad) => void;
+/** The source each project's panel shows; absent shows the list. */
+export const useChangeReviewPanelStore = create<{
+  readonly selected: Readonly<Record<string, string>>;
+  readonly select: (panelKey: string, sourceKey: string | null) => void;
 }>()((set) => ({
-  loads: [],
-  setLoad: (threadKey, load) =>
-    set((state) => ({
-      loads: [
-        [threadKey, load] as const,
-        ...state.loads.filter(([key]) => key !== threadKey),
-      ].slice(0, MAX_LOADED_REVIEWS),
-    })),
+  selected: {},
+  select: (panelKey, sourceKey) =>
+    set((state) => {
+      const { [panelKey]: _previous, ...rest } = state.selected;
+      return { selected: sourceKey === null ? rest : { ...rest, [panelKey]: sourceKey } };
+    }),
+}));
+
+/**
+ * Progress changed here but not confirmed by the server yet. It is shown over the server's copy,
+ * so typing and stepping never wait for a round trip, and dropped once the save lands.
+ */
+export const useChangeReviewPendingStore = create<{
+  readonly pending: Readonly<Record<string, ChangeReviewSession>>;
+  readonly set: (key: string, session: ChangeReviewSession) => void;
+  readonly settle: (key: string, saved: ChangeReviewSession) => void;
+}>()((set) => ({
+  pending: {},
+  set: (key, session) => set((state) => ({ pending: { ...state.pending, [key]: session } })),
+  settle: (key, saved) =>
+    set((state) => {
+      if (state.pending[key] !== saved) return state;
+      const { [key]: _saved, ...rest } = state.pending;
+      return { pending: rest };
+    }),
 }));

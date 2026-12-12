@@ -91,7 +91,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
-import { useOpenChangeReview } from "./changeReview/ChangeReviewButton";
+import { useChangeReviewEnabled } from "./changeReview/useChangeReviewEnabled";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -474,7 +474,6 @@ function OpenCommandPaletteDialog(props: {
   const messages = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
-  const openChangeReview = useOpenChangeReview();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
@@ -630,6 +629,7 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadProjection =
     useQuietThreadProjection(activeThreadRefForSubagents)?.projection ?? null;
   const activeDescendantSubagentShells = useDescendantSubagentShells(activeThreadRefForSubagents);
+  const changeReviewEnabled = useChangeReviewEnabled(activeThread?.environmentId ?? null);
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -1784,16 +1784,18 @@ function OpenCommandPaletteDialog(props: {
 
   if (activeThread != null) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
-    actionItems.push({
-      kind: "action",
-      value: "action:review-thread-changes",
-      searchTerms: ["review", "changes", "diff", "approve", "request changes"],
-      title: gt`Review thread changes`,
-      icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await openChangeReview(threadRef);
-      },
-    });
+    if (changeReviewEnabled) {
+      actionItems.push({
+        kind: "action",
+        value: "action:open-change-review",
+        searchTerms: ["review", "changes", "diff", "approve", "request changes", "change review"],
+        title: gt`Open change review`,
+        icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          useRightPanelStore.getState().open(threadRef, "change-review");
+        },
+      });
+    }
     const hasSubagents =
       activeThread.pendingBackgroundTasks.some((task) => task.kind === "subagent") ||
       (activeThread.runningSubagentCount ?? 0) > 0 ||

@@ -16,6 +16,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
   type QueryAnswerHandler,
 } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -188,10 +189,41 @@ export function createReviewEnvironmentAtoms<R, E>(
     });
   };
   return {
-    // Barmaja: generating a change review may run a model, so it is a guarded command.
-    changeReview: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:review:change-review",
-      tag: WS_METHODS.changeReviewGet,
+    // Barmaja: a project's change review, pushed by the server as its sources and reviews change.
+    changeReviewProject: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:review:change-review-project",
+      tag: WS_METHODS.changeReviewSubscribeProject,
+      idleTtlMs: 30_000,
+    }),
+    changeReviewSource: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:review:change-review-source",
+      tag: WS_METHODS.changeReviewSubscribeSource,
+      idleTtlMs: 30_000,
+    }),
+    changeReviewRefresh: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-refresh",
+      tag: WS_METHODS.changeReviewRefresh,
+    }),
+    // Generating a change review may run a model, so it is a guarded command.
+    changeReviewGenerate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-generate",
+      tag: WS_METHODS.changeReviewGenerate,
+    }),
+    changeReviewUpdateProgress: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-progress",
+      tag: WS_METHODS.changeReviewUpdateProgress,
+    }),
+    changeReviewApprove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-approve",
+      tag: WS_METHODS.changeReviewApprove,
+    }),
+    changeReviewAddPullRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-add-pull-request",
+      tag: WS_METHODS.changeReviewAddPullRequest,
+    }),
+    changeReviewRemovePullRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-remove-pull-request",
+      tag: WS_METHODS.changeReviewRemovePullRequest,
     }),
     branchCommits: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:review:branch-commits",
