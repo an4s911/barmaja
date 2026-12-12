@@ -953,7 +953,8 @@ function PartNumber({ number }: { number: number }) {
   return <span className="w-4 shrink-0 text-sm text-muted-foreground tabular-nums">{number}</span>;
 }
 
-function StepRow({
+/** One closed line (number, title, chevron) that opens to its content. */
+function FoldRow({
   number,
   title,
   children,
@@ -963,13 +964,16 @@ function StepRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 py-4">
-      <div className="flex items-baseline gap-2 font-medium">
+    <Collapsible>
+      <CollapsibleTrigger className="group flex min-h-10 w-full items-baseline gap-2 py-2.5 text-start font-medium">
         <PartNumber number={number} />
-        {title}
-      </div>
-      <div className="flex min-w-0 max-w-3xl flex-col gap-3.5 ps-6">{children}</div>
-    </div>
+        <span className="min-w-0">{title}</span>
+        <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="flex min-w-0 max-w-3xl flex-col gap-3.5 ps-6 pb-4">{children}</div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -986,20 +990,13 @@ function PartList({
   return (
     <div className="flex flex-col">
       {parts.map((changePart, partIndex) => (
-        <Collapsible key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}>
-          <CollapsibleTrigger className="group flex min-h-10 w-full items-baseline gap-2 py-2.5 text-start font-medium">
-            <PartNumber number={partIndex + 1} />
-            <span className="min-w-0">
-              <Marked text={changePart.title} />
-            </span>
-            <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
-            <div className="flex min-w-0 max-w-3xl flex-col gap-3.5 ps-6 pb-4">
-              <PartBody review={review} part={changePart} />
-            </div>
-          </CollapsiblePanel>
-        </Collapsible>
+        <FoldRow
+          key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}
+          number={partIndex + 1}
+          title={<Marked text={changePart.title} />}
+        >
+          <PartBody review={review} part={changePart} />
+        </FoldRow>
       ))}
     </div>
   );
@@ -1016,7 +1013,7 @@ function MinorMemberView({
   number: number;
 }) {
   return (
-    <StepRow number={number} title={<Marked text={member.title} />}>
+    <FoldRow number={number} title={<Marked text={member.title} />}>
       {member.why.length > 0 ? (
         <p className="text-muted-foreground">
           <T>
@@ -1049,7 +1046,7 @@ function MinorMemberView({
           <PartBody review={review} part={memberPart} />
         </div>
       ))}
-    </StepRow>
+    </FoldRow>
   );
 }
 
