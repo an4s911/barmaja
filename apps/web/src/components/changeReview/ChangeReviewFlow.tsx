@@ -29,6 +29,7 @@ import {
   PauseIcon,
   PlayIcon,
   SunIcon,
+  TextWrapIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import {
@@ -45,6 +46,7 @@ import {
 } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { m } from "~/i18n/messages";
 import { cn, newMessageId } from "~/lib/utils";
@@ -55,6 +57,7 @@ import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
+import { StartTruncatedPath } from "../StartTruncatedPath";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -64,6 +67,7 @@ import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -722,13 +726,10 @@ function ChangeView({
   const comment = session.comments[change.id] ?? "";
   const request = session.requests[change.id] ?? "";
   const updates = stepUpdates(change);
-  const [codeShownFor, setCodeShownFor] = useState<string | null>(null);
-  const showCode = codeShownFor === change.id;
   // The artifact leads a change with its screenshots; the parts without them follow as numbered rows.
   const visualParts = change.members ? [] : change.parts.filter(partHasShots);
   const otherParts = change.members ? [] : change.parts.filter((value) => !partHasShots(value));
   const visualOnly = change.kind === "visual" && change.secondaryKind === undefined;
-  const visualCode = visualParts.flatMap((value) => partCodeBlocks(review.files, value));
   return (
     <>
       {review.outdated ? (
@@ -801,37 +802,6 @@ function ChangeView({
                 </PopoverPopup>
               </Popover>
             ) : null}
-            {visualCode.length > 0 ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="icon"
-                      variant={showCode ? "secondary" : "outline"}
-                      aria-label={gt`View code`}
-                      aria-pressed={showCode}
-                      onClick={() => setCodeShownFor(showCode ? null : change.id)}
-                    />
-                  }
-                >
-                  <CodeIcon />
-                </TooltipTrigger>
-                <TooltipPopup>
-                  <T>View code</T>
-                  <span className="ms-1.5 font-mono text-xs">
-                    {visualCode.length === 1 ? (
-                      visualCode[0]?.file.path.split("/").at(-1)
-                    ) : (
-                      <T>
-                        <Var>{visualCode.length}</Var> files
-                      </T>
-                    )}{" "}
-                    +{visualCode.reduce((sum, block) => sum + block.additions, 0)} −
-                    {visualCode.reduce((sum, block) => sum + block.deletions, 0)}
-                  </span>
-                </TooltipPopup>
-              </Tooltip>
-            ) : null}
             <NotePopover
               key={`comment:${change.id}`}
               value={comment}
@@ -897,72 +867,103 @@ function ChangeView({
             </code>
           ) : null}
           <ScreenshotStage part={changePart} />
-          {showCode ? <PartCode review={review} part={changePart} defaultOpen /> : null}
+          <PartCode review={review} part={changePart} />
         </section>
       ))}
-      <div className="flex flex-col">
-        {change.members
-          ? change.members.map((member, memberIndex) => (
-              <MinorMemberView
-                key={member.id}
-                review={review}
-                member={member}
-                number={memberIndex + 1}
-              />
-            ))
-          : otherParts.map((changePart, partIndex) => (
-              <PartView
-                key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}
-                review={review}
-                change={change}
-                part={changePart}
-                number={partIndex + 1}
-              />
-            ))}
-      </div>
+      {change.members ? (
+        <div className="flex flex-col">
+          {change.members.map((member, memberIndex) => (
+            <MinorMemberView
+              key={member.id}
+              review={review}
+              member={member}
+              number={memberIndex + 1}
+            />
+          ))}
+        </div>
+      ) : otherParts.length === 0 ? null : visualParts.length > 0 ? (
+        // The screenshots lead; how it works is there for whoever wants it.
+        <Collapsible key={change.id}>
+          <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 border-t text-sm text-muted-foreground">
+            <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+            <span className="font-medium text-foreground">
+              <T>How it works</T>
+            </span>
+            {gt`${plural(
+              { count: otherParts.length },
+              {
+                one: part`· ${{ count: otherParts.length }} part`,
+                other: part`· ${{ count: otherParts.length }} parts`,
+              },
+            )}`}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <PartList review={review} change={change} parts={otherParts} />
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : (
+        <PartList review={review} change={change} parts={otherParts} />
+      )}
     </>
   );
 }
 
 type ChangeReviewPart = ChangeReviewChange["parts"][number];
 
+/** A small grey number on the title's line; the content sits under the title with a small indent. */
+function PartNumber({ number }: { number: number }) {
+  return <span className="w-4 shrink-0 text-sm text-muted-foreground tabular-nums">{number}</span>;
+}
+
 function StepRow({
   number,
-  kind,
+  title,
   children,
 }: {
   number: number;
-  kind: ChangeReviewChange["kind"];
+  title: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-2 border-t py-6 @xl:grid-cols-[2.5rem_minmax(0,1fr)] @xl:gap-4">
-      <span className={cn("text-xl font-semibold tabular-nums", kindTextClass(kind))}>
-        {String(number).padStart(2, "0")}
-      </span>
-      <div className="flex min-w-0 max-w-3xl flex-col gap-3.5">{children}</div>
+    <div className="flex flex-col gap-3 border-t py-4">
+      <div className="flex items-baseline gap-2 font-medium">
+        <PartNumber number={number} />
+        {title}
+      </div>
+      <div className="flex min-w-0 max-w-3xl flex-col gap-3.5 ps-6">{children}</div>
     </div>
   );
 }
 
-function PartView({
+/** A change's parts as a short list of titles; each opens to its before, after, example and code. */
+function PartList({
   review,
   change,
-  part: changePart,
-  number,
+  parts,
 }: {
   review: ChangeReview;
   change: ChangeReviewChange;
-  part: ChangeReviewPart;
-  number: number;
+  parts: ReadonlyArray<ChangeReviewPart>;
 }) {
   return (
-    <StepRow number={number} kind={change.kind}>
-      <span className="text-lg font-semibold">
-        <Marked text={changePart.title} />
-      </span>
-      <PartBody review={review} part={changePart} />
-    </StepRow>
+    <div className="flex flex-col">
+      {parts.map((changePart, partIndex) => (
+        <Collapsible key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}>
+          <CollapsibleTrigger className="group flex min-h-10 w-full items-baseline gap-2 border-t py-2.5 text-start font-medium">
+            <PartNumber number={partIndex + 1} />
+            <span className="min-w-0">
+              <Marked text={changePart.title} />
+            </span>
+            <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="flex min-w-0 max-w-3xl flex-col gap-3.5 ps-6 pb-4">
+              <PartBody review={review} part={changePart} />
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      ))}
+    </div>
   );
 }
 
@@ -977,10 +978,7 @@ function MinorMemberView({
   number: number;
 }) {
   return (
-    <StepRow number={number} kind="minor">
-      <span className="text-lg font-semibold">
-        <Marked text={member.title} />
-      </span>
+    <StepRow number={number} title={<Marked text={member.title} />}>
       {member.why.length > 0 ? (
         <p className="text-muted-foreground">
           <T>
@@ -1099,45 +1097,60 @@ function closeUpArea(box: ChangeReviewBox, size: ImageSize): ChangeReviewBox {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-function PartCode({
-  review,
-  part: changePart,
-  defaultOpen = false,
-}: {
-  review: ChangeReview;
-  part: ChangeReviewPart;
-  defaultOpen?: boolean;
-}) {
+function PartCode({ review, part: changePart }: { review: ChangeReview; part: ChangeReviewPart }) {
+  const gt = useGT();
+  const settingsWrap = useClientSettings((settings) => settings.wordWrap);
+  const [wrapOverride, setWrapOverride] = useState<boolean | null>(null);
+  const wrap = wrapOverride ?? settingsWrap;
+  const [open, setOpen] = useState(false);
   const blocks = partCodeBlocks(review.files, changePart);
   if (blocks.length === 0) return null;
   const additions = blocks.reduce((sum, block) => sum + block.additions, 0);
   const deletions = blocks.reduce((sum, block) => sum + block.deletions, 0);
   return (
-    <Collapsible defaultOpen={defaultOpen}>
+    <Collapsible open={open} onOpenChange={setOpen}>
       {/* Sticks while its code scrolls past, so the code can be closed from anywhere. */}
-      <CollapsibleTrigger className="group sticky top-0 z-20 flex h-9 w-full items-center gap-2 bg-background text-sm text-muted-foreground">
-        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
-        <CodeIcon className="size-4 shrink-0" />
-        <span className="font-medium text-foreground">
-          <T>Code</T>
-        </span>
-        <span className="min-w-0 truncate font-mono text-xs">
-          {blocks.length === 1 ? (
-            blocks[0]?.file.path
-          ) : (
-            <T>
-              <Var>{blocks.length}</Var> files
-            </T>
-          )}{" "}
-          <span className="text-success-foreground">+{additions}</span>{" "}
-          <span className="text-destructive-foreground">−{deletions}</span>
-        </span>
-      </CollapsibleTrigger>
+      <div className="sticky top-0 z-20 flex h-9 items-center gap-2 bg-background">
+        <CollapsibleTrigger className="group flex h-full min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground">
+          <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+          <CodeIcon className="size-4 shrink-0" />
+          <span className="font-medium text-foreground">
+            <T>Code</T>
+          </span>
+          <span className="min-w-0 truncate font-mono text-xs">
+            {blocks.length === 1 ? (
+              blocks[0]?.file.path.split("/").at(-1)
+            ) : (
+              <T>
+                <Var>{blocks.length}</Var> files
+              </T>
+            )}{" "}
+            <span className="text-success-foreground">+{additions}</span>{" "}
+            <span className="text-destructive-foreground">−{deletions}</span>
+          </span>
+        </CollapsibleTrigger>
+        {open ? (
+          <SharedTooltipTrigger
+            render={
+              <Toggle
+                aria-label={wrap ? gt`Disable line wrapping` : gt`Enable line wrapping`}
+                variant="ghost"
+                size="sm"
+                pressed={wrap}
+                onPressedChange={(pressed) => setWrapOverride(Boolean(pressed))}
+              />
+            }
+            label={wrap ? gt`Disable line wrapping` : gt`Enable line wrapping`}
+          >
+            <TextWrapIcon className="size-3.5" />
+          </SharedTooltipTrigger>
+        ) : null}
+      </div>
       {/* Visible overflow keeps the file headers inside sticky. */}
       <CollapsiblePanel animate={false} className="overflow-visible">
         <div className="mt-1 flex flex-col gap-3">
           {blocks.map((block) => (
-            <CodeBlockView key={block.file.path} block={block} />
+            <CodeBlockView key={block.file.path} block={block} wrap={wrap} />
           ))}
         </div>
       </CollapsiblePanel>
@@ -1759,19 +1772,26 @@ function Screenshot({
   );
 }
 
-function CodeBlockView({ block }: { block: ReturnType<typeof partCodeBlocks>[number] }) {
+function CodeBlockView({
+  block,
+  wrap,
+}: {
+  block: ReturnType<typeof partCodeBlocks>[number];
+  wrap: boolean;
+}) {
   const gt = useGT();
   const name = (
-    <span className="min-w-0 truncate">
-      {block.file.previousPath ? `${block.file.previousPath} → ` : ""}
-      {block.file.path}
+    <>
+      <StartTruncatedPath
+        path={`${block.file.previousPath ? `${block.file.previousPath} → ` : ""}${block.file.path}`}
+      />
       {block.file.binary ? (
-        <span>
+        <span className="shrink-0">
           {" · "}
           <T>binary file</T>
         </span>
       ) : null}
-    </span>
+    </>
   );
   if (block.hunks.length === 0) {
     return (
@@ -1798,7 +1818,7 @@ function CodeBlockView({ block }: { block: ReturnType<typeof partCodeBlocks>[num
               hunk,
             );
             return (
-              <div key={hunk.id} className="min-w-max">
+              <div key={hunk.id} className={wrap ? undefined : "min-w-max"}>
                 {skipped > 0 ? (
                   <div
                     className={cn(
@@ -1823,7 +1843,8 @@ function CodeBlockView({ block }: { block: ReturnType<typeof partCodeBlocks>[num
                     // oxlint-disable-next-line react/no-array-index-key -- diff lines repeat and never reorder
                     key={rowIndex}
                     className={cn(
-                      "flex whitespace-pre",
+                      "flex",
+                      wrap ? "whitespace-pre-wrap wrap-break-word" : "whitespace-pre",
                       row.kind === "add" && "bg-success/12",
                       row.kind === "delete" && "bg-destructive/12",
                     )}
@@ -1837,7 +1858,13 @@ function CodeBlockView({ block }: { block: ReturnType<typeof partCodeBlocks>[num
                     <span className="w-5 shrink-0 select-none text-center text-muted-foreground">
                       {row.kind === "add" ? "+" : row.kind === "delete" ? "−" : " "}
                     </span>
-                    <span className={cn("pe-3.5", row.kind === "note" && "text-muted-foreground")}>
+                    <span
+                      className={cn(
+                        "pe-3.5",
+                        wrap && "min-w-0",
+                        row.kind === "note" && "text-muted-foreground",
+                      )}
+                    >
                       {row.text}
                     </span>
                   </div>
