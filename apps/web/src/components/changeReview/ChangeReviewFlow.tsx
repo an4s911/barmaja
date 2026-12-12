@@ -1070,7 +1070,7 @@ function percent(value: number) {
 }
 
 /** Keeps a capture to about a third of the window's height, so the pair fits one view. */
-function fitHeight(size: ImageSize | undefined, viewportHeight = 36) {
+function fitHeight(size: ImageSize | undefined, viewportHeight = 33) {
   return size === undefined
     ? undefined
     : { maxWidth: `calc(${viewportHeight}vh * ${size.width / size.height})` };
