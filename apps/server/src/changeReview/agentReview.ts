@@ -1,0 +1,230 @@
+import {
+  ChangeReviewAgentFile,
+  type ChangeReviewAgentChange,
+  type ChangeReviewChange,
+  type ChangeReviewFile,
+  type ChangeReviewHunk,
+  ChangeReviewImage,
+  ChangeReviewKind,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+import { fileChange } from "./changeReviewDiff.ts";
+
+/** Barmaja: the review a thread's agent saves turn by turn, as stored with the thread. */
+export const SavedAgentPart = Schema.Struct({
+  title: TrimmedNonEmptyString,
+  before: Schema.String,
+  after: Schema.String,
+  example: Schema.optionalKey(Schema.String),
+  files: Schema.Array(ChangeReviewAgentFile),
+  beforeImage: Schema.optionalKey(ChangeReviewImage),
+  afterImage: Schema.optionalKey(ChangeReviewImage),
+});
+export type SavedAgentPart = typeof SavedAgentPart.Type;
+
+export const SavedAgentChange = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  kind: ChangeReviewKind,
+  secondaryKind: Schema.optionalKey(Schema.Literals(["logic", "visual"])),
+  title: TrimmedNonEmptyString,
+  why: Schema.String,
+  details: Schema.Array(Schema.String),
+  parts: Schema.Array(SavedAgentPart),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  updateCount: NonNegativeInt,
+});
+export type SavedAgentChange = typeof SavedAgentChange.Type;
+
+export const SavedAgentReview = Schema.Struct({
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  title: Schema.optionalKey(TrimmedNonEmptyString),
+  nextId: NonNegativeInt,
+  changes: Schema.Array(SavedAgentChange),
+});
+export type SavedAgentReview = typeof SavedAgentReview.Type;
+
+/** A change as the agent sent it, with its screenshots already copied into attachments. */
+export type ResolvedAgentChange = Omit<ChangeReviewAgentChange, "parts"> & {
+  readonly parts: ReadonlyArray<SavedAgentPart>;
+};
+
+export type AgentSaveOutcome =
+  | {
+      readonly ok: true;
+      readonly review: SavedAgentReview;
+      readonly results: ReadonlyArray<{
+        readonly id: string;
+        readonly title: string;
+        readonly status: "added" | "updated";
+      }>;
+    }
+  | { readonly ok: false; readonly message: string };
+
+/**
+ * Adds the agent's new changes at the end of the story and replaces updated ones in place. An
+ * update counts once per call and sends the change back to unviewed through its update count.
+ */
+export function applyAgentSave(
+  saved: SavedAgentReview | null,
+  input: {
+    readonly title?: string | undefined;
+    readonly changes: ReadonlyArray<ResolvedAgentChange>;
+  },
+  now: string,
+): AgentSaveOutcome {
+  const known = new Set(saved?.changes.map((change) => change.id) ?? []);
+  const unknown = input.changes.find((change) => change.id !== undefined && !known.has(change.id));
+  if (unknown?.id !== undefined) {
+    return {
+      ok: false,
+      message: `No saved change has id "${unknown.id}". Leave id out to add a new change.`,
+    };
+  }
+  let nextId = saved?.nextId ?? 1;
+  const changes = [...(saved?.changes ?? [])];
+  const results: Array<{ id: string; title: string; status: "added" | "updated" }> = [];
+  for (const change of input.changes) {
+    const content = {
+      kind: change.kind,
+      ...(change.secondaryKind === undefined || change.secondaryKind === change.kind
+        ? {}
+        : { secondaryKind: change.secondaryKind }),
+      title: change.title.trim(),
+      why: change.why.trim(),
+      details: (change.details ?? []).map((detail) => detail.trim()).filter((detail) => detail),
+      parts: change.parts,
+    };
+    const index = change.id === undefined ? -1 : changes.findIndex((item) => item.id === change.id);
+    const existing = changes[index];
+    if (existing !== undefined) {
+      changes[index] = {
+        ...content,
+        id: existing.id,
+        createdAt: existing.createdAt,
+        updatedAt: now,
+        updateCount: existing.updateCount + 1,
+      };
+      results.push({ id: existing.id, title: content.title, status: "updated" });
+      continue;
+    }
+    const id = `a${nextId++}`;
+    changes.push({ ...content, id, createdAt: now, updatedAt: now, updateCount: 0 });
+    results.push({ id, title: content.title, status: "added" });
+  }
+  const title = input.title?.trim() || saved?.title;
+  return {
+    ok: true,
+    review: {
+      createdAt: saved?.createdAt ?? now,
+      updatedAt: now,
+      ...(title ? { title } : {}),
+      nextId,
+      changes,
+    },
+    results,
+  };
+}
+
+const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+
+function newSideRange(hunk: ChangeReviewHunk) {
+  const match = HUNK_HEADER.exec(hunk.header);
+  if (!match) return null;
+  const start = Number(match[1]);
+  const count = match[2] === undefined ? 1 : Number(match[2]);
+  return { start, end: start + Math.max(count, 1) - 1 };
+}
+
+const normalizePath = (path: string) => path.replace(/\\/g, "/").replace(/^\.\//, "");
+
+function matchFile(files: ReadonlyArray<ChangeReviewFile>, path: string) {
+  const wanted = normalizePath(path);
+  return (
+    files.find((file) => file.path === wanted || file.previousPath === wanted) ??
+    // The agent may name a path from a folder below the repository root.
+    files.find((file) => file.path.endsWith(`/${wanted}`))
+  );
+}
+
+/** The hunks of the current diff a saved part's files and lines point at. */
+function partHunks(files: ReadonlyArray<ChangeReviewFile>, part: SavedAgentPart) {
+  const ids: Array<string> = [];
+  const paths: Array<string> = [];
+  for (const ref of part.files) {
+    const file = matchFile(files, ref.path);
+    if (file === undefined) continue;
+    paths.push(file.path);
+    const lines = ref.lines ?? [];
+    const overlapping =
+      lines.length === 0
+        ? file.hunks
+        : file.hunks.filter((hunk) => {
+            const range = newSideRange(hunk);
+            return (
+              range !== null &&
+              lines.some((line) => line.start <= range.end && line.end >= range.start)
+            );
+          });
+    // Lines that miss every hunk are a stale guess; show the whole file rather than nothing.
+    for (const hunk of overlapping.length > 0 ? overlapping : file.hunks) ids.push(hunk.id);
+  }
+  return { ids, paths };
+}
+
+/**
+ * The saved review against the thread's current diff. Edits it does not describe show as extra
+ * changes at the end, and make the review outdated.
+ */
+export function materializeAgentReview(
+  saved: SavedAgentReview,
+  files: ReadonlyArray<ChangeReviewFile>,
+): { readonly changes: Array<ChangeReviewChange>; readonly outdated: boolean } {
+  const coveredHunks = new Set<string>();
+  const coveredPaths = new Set<string>();
+  const changes: Array<ChangeReviewChange> = saved.changes.map((change) => ({
+    id: change.id,
+    kind: change.kind,
+    ...(change.secondaryKind === undefined ? {} : { secondaryKind: change.secondaryKind }),
+    title: change.title,
+    why: change.why,
+    details: change.details,
+    ...(change.updateCount > 0
+      ? { updates: { count: change.updateCount, lastAt: change.updatedAt } }
+      : {}),
+    parts: change.parts.map((part) => {
+      const { ids, paths } = partHunks(files, part);
+      for (const id of ids) coveredHunks.add(id);
+      for (const path of paths) coveredPaths.add(path);
+      return {
+        // Hunkless files (binary, rename only) are matched by a part titled with their path.
+        title: part.title,
+        before: part.before,
+        after: part.after,
+        ...(part.example === undefined ? {} : { example: part.example }),
+        hunkIds: [...new Set(ids)],
+        ...(part.beforeImage === undefined ? {} : { beforeImage: part.beforeImage }),
+        ...(part.afterImage === undefined ? {} : { afterImage: part.afterImage }),
+      };
+    }),
+  }));
+  let extra = 0;
+  for (const file of files) {
+    const left = file.hunks.filter((hunk) => !coveredHunks.has(hunk.id));
+    const uncovered = file.hunks.length > 0 ? left.length > 0 : !coveredPaths.has(file.path);
+    if (!uncovered) continue;
+    extra += 1;
+    changes.push(
+      fileChange(
+        { ...file, hunks: left },
+        `c${extra}`,
+        "These edits are not described by the saved review.",
+      ),
+    );
+  }
+  return { changes, outdated: extra > 0 };
+}

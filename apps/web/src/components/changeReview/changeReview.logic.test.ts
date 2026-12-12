@@ -14,6 +14,8 @@ import {
   splitMarkedText,
   MINOR_STEP_ID,
   reviewSteps,
+  viewKey,
+  visit,
 } from "./changeReview.logic";
 
 const hunk = (id: string, additions: number) => ({
@@ -175,5 +177,23 @@ describe("buildChangeRequestMessage", () => {
 
   it("has no feedback for an empty session", () => {
     expect(hasFeedback(EMPTY_CHANGE_REVIEW_SESSION)).toBe(false);
+  });
+
+  it("marks an updated change unviewed until it is visited again", () => {
+    const viewed = {
+      ...EMPTY_CHANGE_REVIEW_SESSION,
+      ...visit(review, EMPTY_CHANGE_REVIEW_SESSION, "c1"),
+    };
+    const updated: ChangeReview = {
+      ...review,
+      changes: review.changes.map((change) =>
+        change.id === "c1"
+          ? { ...change, updates: { count: 1, lastAt: review.generatedAt } }
+          : change,
+      ),
+    };
+    const step = reviewSteps(updated).find((candidate) => candidate.id === "c1");
+    expect(step && viewed.viewed.includes(viewKey(step))).toBe(false);
+    expect(visit(updated, viewed, "c1").viewed).toEqual(["c1", "c1@1"]);
   });
 });

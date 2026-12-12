@@ -262,7 +262,7 @@ function fileTitle(file: ChangeReviewFile) {
   }
 }
 
-function fileChange(file: ChangeReviewFile, id: string, why: string): ChangeReviewChange {
+export function fileChange(file: ChangeReviewFile, id: string, why: string): ChangeReviewChange {
   return {
     id,
     ...fileKind(file.path),

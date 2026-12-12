@@ -46,7 +46,7 @@ export const useChangeReviewStore = create<ChangeReviewStore>()(
 );
 
 export type ChangeReviewLoad =
-  | { readonly status: "loading" }
+  | { readonly status: "loading"; readonly generating?: boolean }
   | { readonly status: "ready"; readonly review: ChangeReview }
   | { readonly status: "error"; readonly message: string };
 

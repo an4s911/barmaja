@@ -5,7 +5,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ChangeReview, ChangeReviewChange, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type {
+  ChangeReview,
+  ChangeReviewChange,
+  ChangeReviewImage,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { msg, part, plural, T, useGT, Var } from "gt-react";
 import {
   ArrowRightIcon,
@@ -17,8 +23,19 @@ import {
   InfoIcon,
   MessageSquareIcon,
   RefreshCwIcon,
+  ListChecksIcon,
 } from "lucide-react";
-import { type ReactElement, type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  use,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from "react";
+
+import { useAssetUrlState } from "~/assets/assetUrls";
 
 import { m } from "~/i18n/messages";
 import { cn, newMessageId } from "~/lib/utils";
@@ -55,6 +72,8 @@ import {
   type ReviewStep,
   reviewSteps,
   splitMarkedText,
+  viewKey,
+  visit,
 } from "./changeReview.logic";
 import {
   type ChangeReviewLoad,
@@ -64,6 +83,11 @@ import {
 } from "./changeReviewStore";
 
 const LOADING: ChangeReviewLoad = { status: "loading" };
+
+// Screenshots are minted per environment; the review itself carries only attachment ids.
+const ReviewEnvironment = createContext<EnvironmentId | null>(null);
+
+type ReviewRequest = "load" | "generate" | "regenerate";
 
 export function ChangeReviewPage({
   environmentId,
@@ -96,10 +120,14 @@ export function ChangeReviewPage({
     if (sessionKey !== null) useChangeReviewStore.getState().update(sessionKey, change);
   };
 
-  const requestReview = async (regenerate: boolean) => {
+  const requestReview = async (request: ReviewRequest) => {
     const result = await getReview({
       environmentId,
-      input: { threadId, ...(regenerate ? { regenerate: true } : {}) },
+      input: {
+        threadId,
+        ...(request === "generate" ? { generate: true } : {}),
+        ...(request === "regenerate" ? { regenerate: true } : {}),
+      },
     });
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return;
@@ -114,19 +142,16 @@ export function ChangeReviewPage({
     const loaded = result.value;
     setLoad({ status: "ready", review: loaded });
     const key = changeReviewSessionKey(environmentId, threadId, loaded.diffHash);
-    useChangeReviewStore.getState().update(key, (previous) => {
-      const position = currentPosition(loaded, previous);
-      return position === FINISH_POSITION || previous.viewed.includes(position)
-        ? { position }
-        : { position, viewed: [...previous.viewed, position] };
-    });
+    useChangeReviewStore
+      .getState()
+      .update(key, (previous) => visit(loaded, previous, currentPosition(loaded, previous)));
   };
-  const fetchReview = (regenerate: boolean) => {
-    setLoad({ status: "loading" });
-    void requestReview(regenerate);
+  const fetchReview = (request: ReviewRequest) => {
+    setLoad({ status: "loading", ...(request === "load" ? {} : { generating: true }) });
+    void requestReview(request);
   };
   const requestOnOpen = useEffectEvent(() => {
-    void requestReview(false);
+    void requestReview("load");
   });
   // The route remounts this page per thread, so only a permission change asks again.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for the thread's review once the page may
@@ -135,11 +160,7 @@ export function ChangeReviewPage({
   }, [canReview]);
 
   const goTo = (position: string) => {
-    update((previous) =>
-      position === FINISH_POSITION || previous.viewed.includes(position)
-        ? { position }
-        : { position, viewed: [...previous.viewed, position] },
-    );
+    if (review !== null) update((previous) => visit(review, previous, position));
   };
 
   const sendRequest = async () => {
@@ -231,56 +252,71 @@ export function ChangeReviewPage({
           position={position}
           onGoTo={goTo}
         />
-        <ScrollArea className="min-h-0 flex-1" observeContent>
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-4 py-6 sm:px-8 sm:py-10 lg:px-12">
-            {!canReview ? (
-              <ReviewNotice
-                title={gt`You can't review changes here`}
-                body={gt`This connection is not allowed to run actions on this environment.`}
-              />
-            ) : load.status === "loading" ? (
-              <ReviewLoading />
-            ) : load.status === "error" ? (
-              <ReviewNotice
-                title={gt`The review could not be loaded`}
-                body={load.message}
-                action={
-                  <Button variant="outline" onClick={() => fetchReview(false)}>
-                    <T>Try again</T>
-                  </Button>
-                }
-              />
-            ) : review !== null && review.changes.length === 0 ? (
-              <ReviewNotice
-                title={gt`Nothing to review yet`}
-                body={gt`The agent has not changed any files in this thread.`}
-              />
-            ) : review !== null && change ? (
-              <ChangeView
-                review={review}
-                change={change}
-                index={index}
-                total={changes.length}
-                session={session}
-                onComment={(text) =>
-                  update((previous) => ({ comments: { ...previous.comments, [change.id]: text } }))
-                }
-                onRegenerate={() => fetchReview(true)}
-              />
-            ) : review !== null ? (
-              <FinishView
-                review={review}
-                session={session}
-                sending={sending}
-                canSend={thread !== null}
-                onGoTo={goTo}
-                onNote={(note) => update(() => ({ note }))}
-                onRequestChanges={() => void sendRequest()}
-                onApprove={approve}
-              />
-            ) : null}
-          </div>
-        </ScrollArea>
+        <ReviewEnvironment value={environmentId}>
+          <ScrollArea className="min-h-0 flex-1" observeContent>
+            <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-4 py-6 sm:px-8 sm:py-10 lg:px-12">
+              {!canReview ? (
+                <ReviewNotice
+                  title={gt`You can't review changes here`}
+                  body={gt`This connection is not allowed to run actions on this environment.`}
+                />
+              ) : load.status === "loading" ? (
+                <ReviewLoading generating={load.generating === true} />
+              ) : load.status === "error" ? (
+                <ReviewNotice
+                  title={gt`The review could not be loaded`}
+                  body={load.message}
+                  action={
+                    <Button variant="outline" onClick={() => fetchReview("load")}>
+                      <T>Try again</T>
+                    </Button>
+                  }
+                />
+              ) : review !== null && review.files.length === 0 && review.changes.length === 0 ? (
+                <ReviewNotice
+                  title={gt`Nothing to review yet`}
+                  body={gt`The agent has not changed any files in this thread.`}
+                />
+              ) : review !== null && review.changes.length === 0 ? (
+                <ReviewNotice
+                  title={gt`No review saved yet`}
+                  body={gt`The agent did not save a review of these changes. Generate one from the thread's changes with the change review model.`}
+                  action={
+                    <Button onClick={() => fetchReview("generate")}>
+                      <ListChecksIcon />
+                      <T>Generate review</T>
+                    </Button>
+                  }
+                />
+              ) : review !== null && change ? (
+                <ChangeView
+                  review={review}
+                  change={change}
+                  index={index}
+                  total={changes.length}
+                  session={session}
+                  onComment={(text) =>
+                    update((previous) => ({
+                      comments: { ...previous.comments, [change.id]: text },
+                    }))
+                  }
+                  onRegenerate={() => fetchReview("regenerate")}
+                />
+              ) : review !== null ? (
+                <FinishView
+                  review={review}
+                  session={session}
+                  sending={sending}
+                  canSend={thread !== null}
+                  onGoTo={goTo}
+                  onNote={(note) => update(() => ({ note }))}
+                  onRequestChanges={() => void sendRequest()}
+                  onApprove={approve}
+                />
+              ) : null}
+            </div>
+          </ScrollArea>
+        </ReviewEnvironment>
         {review !== null && at !== -1 && changes.length > 0 ? (
           <ReviewFooter
             request={change ? (session.requests[change.id] ?? "") : null}
@@ -373,7 +409,7 @@ function ReviewHeader({
                 change={change}
                 number={changeIndex + 1}
                 current={change.id === position}
-                viewed={session.viewed.includes(change.id)}
+                viewed={session.viewed.includes(viewKey(change))}
                 onSelect={() => onGoTo(change.id)}
               />
             ))}
@@ -483,6 +519,26 @@ function ProgressSegment({
   );
 }
 
+/** How often the agent updated a step, and when it last did, in the reviewer's clock. */
+function stepUpdates(step: ReviewStep) {
+  const updated = (step.members ?? [step]).flatMap((change) =>
+    change.updates === undefined ? [] : [change.updates],
+  );
+  if (updated.length === 0) return null;
+  const last =
+    updated
+      .map((value) => value.lastAt)
+      .toSorted()
+      .at(-1) ?? "";
+  const date = new Date(last);
+  return {
+    count: updated.reduce((sum, value) => sum + value.count, 0),
+    time: Number.isNaN(date.getTime())
+      ? last
+      : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+  };
+}
+
 function stepTitle(step: ReviewStep, gt: ReturnType<typeof useGT>) {
   return step.members ? gt`Minor changes` : step.title;
 }
@@ -538,6 +594,7 @@ function ChangeView({
   const gt = useGT();
   const comment = session.comments[change.id] ?? "";
   const request = session.requests[change.id] ?? "";
+  const updates = stepUpdates(change);
   return (
     <>
       {review.source === "fallback" ? (
@@ -554,6 +611,24 @@ function ChangeView({
             <T>Try again</T>
           </Button>
         </div>
+      ) : review.outdated ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/32 bg-warning/8 px-4 py-3 text-sm">
+          <InfoIcon className="size-4 shrink-0 text-warning-foreground" />
+          <span className="min-w-0 flex-1">
+            {review.source === "agent" ? (
+              <T>
+                The code changed in ways this review does not describe. Those edits are listed by
+                file at the end.
+              </T>
+            ) : (
+              <T>The code changed after this review was written.</T>
+            )}
+          </span>
+          <Button size="compact" variant="outline" onClick={onRegenerate}>
+            <RefreshCwIcon />
+            <T>Regenerate</T>
+          </Button>
+        </div>
       ) : null}
       <section className="flex flex-col gap-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -562,6 +637,11 @@ function ChangeView({
           </span>
           <KindBadge kind={change.kind} />
           {change.secondaryKind ? <KindBadge kind={change.secondaryKind} /> : null}
+          {updates !== null ? (
+            <Badge variant="outline">
+              <T>Updated</T>
+            </Badge>
+          ) : null}
           {request.trim().length > 0 ? (
             <Badge variant="error">
               <FlagIcon />
@@ -569,7 +649,7 @@ function ChangeView({
             </Badge>
           ) : null}
           <span className="ms-auto flex gap-2">
-            {change.details.length > 0 ? (
+            {change.details.length > 0 || updates !== null ? (
               <Popover>
                 <PopoverTrigger
                   openOnHover
@@ -581,13 +661,26 @@ function ChangeView({
                   <PopoverTitle>
                     <T>Details</T>
                   </PopoverTitle>
-                  <ul className="mt-2 list-disc space-y-1.5 ps-4 text-sm">
-                    {change.details.map((detail) => (
-                      <li key={detail}>
-                        <Marked text={detail} />
-                      </li>
-                    ))}
-                  </ul>
+                  {change.details.length > 0 ? (
+                    <ul className="mt-2 list-disc space-y-1.5 ps-4 text-sm">
+                      {change.details.map((detail) => (
+                        <li key={detail}>
+                          <Marked text={detail} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {updates !== null ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {gt`${plural(
+                        { count: updates.count },
+                        {
+                          one: part`Updated once, last at ${{ time: updates.time }}`,
+                          other: part`Updated ${{ count: updates.count }} times, last at ${{ time: updates.time }}`,
+                        },
+                      )}`}
+                    </p>
+                  ) : null}
                 </PopoverPopup>
               </Popover>
             ) : null}
@@ -774,6 +867,9 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
           </div>
         </div>
       ) : null}
+      {changePart.beforeImage || changePart.afterImage ? (
+        <ScreenshotStage before={changePart.beforeImage} after={changePart.afterImage} />
+      ) : null}
       {changePart.example ? (
         <div className="flex items-baseline gap-3 text-sm sm:text-base">
           <span className="shrink-0 text-xs font-semibold text-muted-foreground">
@@ -816,6 +912,75 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
         </Collapsible>
       ) : null}
     </>
+  );
+}
+
+/** The agent's Before → After screenshots, side by side on a neutral stage. */
+function ScreenshotStage({
+  before,
+  after,
+}: {
+  before: ChangeReviewImage | undefined;
+  after: ChangeReviewImage | undefined;
+}) {
+  return (
+    <figure className="flex flex-col gap-3 rounded-2xl bg-muted p-3 sm:p-5">
+      <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+        <Screenshot image={before} label={<T>Before</T>} dashed />
+        <Screenshot image={after} label={<T>After</T>} />
+      </div>
+    </figure>
+  );
+}
+
+function Screenshot({
+  image,
+  label,
+  dashed = false,
+}: {
+  image: ChangeReviewImage | undefined;
+  label: ReactNode;
+  dashed?: boolean;
+}) {
+  const environmentId = use(ReviewEnvironment);
+  const url = useAssetUrlState(
+    environmentId,
+    image === undefined
+      ? null
+      : { _tag: "attachment", attachmentId: image.attachmentId, disposition: "inline" },
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <span className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+        <span
+          className={cn(
+            "size-2.5 rounded-full border-2 border-foreground/60",
+            dashed ? "border-dashed" : "bg-foreground/60",
+          )}
+        />
+        {label}
+      </span>
+      {image === undefined ? (
+        <div className="grid aspect-video place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">
+          <T>No screenshot</T>
+        </div>
+      ) : url._tag === "Success" ? (
+        <a href={url.url} target="_blank" rel="noreferrer" className="block">
+          <img
+            src={url.url}
+            alt={image.alt}
+            loading="lazy"
+            className="w-full rounded-lg bg-background shadow-md ring-1 ring-foreground/5"
+          />
+        </a>
+      ) : url._tag === "Loading" ? (
+        <Skeleton className="aspect-video w-full" />
+      ) : (
+        <div className="grid aspect-video place-items-center rounded-lg border text-sm text-muted-foreground">
+          <T>The screenshot could not be loaded.</T>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1093,7 +1258,7 @@ function FinishView({
 }) {
   const gt = useGT();
   const main = reviewSteps(review);
-  const viewedMain = main.filter((change) => session.viewed.includes(change.id)).length;
+  const viewedMain = main.filter((change) => session.viewed.includes(viewKey(change))).length;
   const feedback = main.flatMap((change, changeIndex) => {
     const request = session.requests[change.id]?.trim() ?? "";
     const comment = session.comments[change.id]?.trim() ?? "";
@@ -1217,12 +1382,16 @@ function FinishView({
   );
 }
 
-function ReviewLoading() {
+function ReviewLoading({ generating }: { generating: boolean }) {
   return (
     <div className="flex flex-col gap-4" aria-busy>
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner />
-        <T>Reading the thread's changes and writing the review. This can take a minute.</T>
+        {generating ? (
+          <T>Reading the thread's changes and writing the review. This can take a minute.</T>
+        ) : (
+          <T>Loading the review.</T>
+        )}
       </span>
       <Skeleton className="h-10 w-3/4" />
       <Skeleton className="h-6 w-1/2" />

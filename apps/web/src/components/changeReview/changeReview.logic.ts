@@ -82,6 +82,28 @@ export function reviewSteps(review: ChangeReview): Array<ReviewStep> {
 }
 
 /** Where the reviewer is: the saved step if it still exists, else the first one. */
+/** What marks a step viewed; each update makes a new key, so an updated step is unviewed again. */
+export function viewKey(step: ReviewStep) {
+  const updates = step.members
+    ? step.members.reduce((sum, member) => sum + (member.updates?.count ?? 0), 0)
+    : (step.updates?.count ?? 0);
+  return updates === 0 ? step.id : `${step.id}@${updates}`;
+}
+
+/** Moves to a position and marks the step there viewed. */
+export function visit(
+  review: ChangeReview,
+  session: ChangeReviewSession,
+  position: string,
+): Partial<ChangeReviewSession> {
+  const step = reviewSteps(review).find((candidate) => candidate.id === position);
+  if (step === undefined) return { position };
+  const key = viewKey(step);
+  return session.viewed.includes(key)
+    ? { position }
+    : { position, viewed: [...session.viewed, key] };
+}
+
 export function currentPosition(review: ChangeReview, session: ChangeReviewSession) {
   const steps = reviewSteps(review);
   if (session.position === FINISH_POSITION || steps.length === 0) return FINISH_POSITION;

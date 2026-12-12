@@ -22,16 +22,19 @@ A **Terminal: Toggle Maximized** keybinding command (Settings → Keybindings, u
 
 ### Change review
 
-Review a thread's changes one logical change at a time instead of file by file. Open it with the review button in the diff panel, or **Review thread changes** in the command palette. Barmaja asks a model to group the thread's full diff into changes, each with a plain explanation, before and after notes, and the code (collapsed, with line numbers). Minor edits such as wiring, renames, copy, and tests are gathered into one **Minor changes** step at the end. Use **Previous** and **Next** to move between changes, or click a step in the progress bar.
+Review a thread's changes one logical change at a time instead of file by file. Open it with the review button in the diff panel, or **Review thread changes** in the command palette. Each change has a plain explanation, before and after notes, and the code (collapsed, with line numbers). Visual changes can show **Before** and **After** screenshots side by side. Minor edits such as wiring, renames, copy, and tests are gathered into one **Minor changes** step at the end. Use **Previous** and **Next** (or the arrow keys) to move between changes, or click a step in the progress bar.
+
+The thread's agent writes the review as it works: after each turn that changed files it saves that turn's changes with the `t3_change_review_save` tool, taking before screenshots before it edits anything visual. A change the agent revises keeps its place, gets an **Updated** tag, and counts as not viewed again. Details shows how often and when it was last updated.
 
 On each change you can leave a comment or request a change. **Finish review** shows what you left. **Request changes** queues one structured message to the thread's agent. **Approve** only marks the review done and sends nothing.
 
 Good to know:
 
-- If the model is not available or its answer is unusable, the review falls back to one change per file. Use **Try again** to regenerate.
-- Grouping uses the **Change review model** in Settings → Threads. It's off by default, so the review uses your text generation model. Turn it on to pick a different provider, model and options. Grouping can cost money with a paid provider.
-- Groupings are cached on the server until it restarts. Your progress, comments, and requests are saved in the browser for each version of the diff. When the agent changes the code, a new review starts.
-- Web and desktop only. There are no screenshots of visual changes yet.
+- When the agent saved no review, **Generate review** asks the **Change review model** (Settings → Threads; off by default, so your text generation model is used) to group the thread's full diff. Nothing is generated until you click it, and it can cost money with a paid provider. Generated reviews have no screenshots.
+- When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Regenerate** writes a fresh review with the model. If the model is unavailable, the review falls back to one change per file.
+- Reviews are stored with the thread on the server, so they survive restarts and show on every device. Your progress, comments, and requests are saved in the browser.
+- Agents only call the tool when they follow its instructions; ask the agent to "save a change review" if it skips one.
+- Web and desktop only.
 
 ### Upstream sync warning on the update button
 

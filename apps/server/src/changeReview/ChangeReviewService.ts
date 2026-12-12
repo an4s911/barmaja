@@ -2,6 +2,8 @@ import {
   type ChangeReview,
   ChangeReviewError,
   type ChangeReviewGetInput,
+  type ChangeReviewSaveInput,
+  type ChangeReviewSaveResult,
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -14,8 +16,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -28,6 +33,13 @@ import {
   parseReviewDiff,
   reviewDiffMaterial,
 } from "./changeReviewDiff.ts";
+import {
+  applyAgentSave,
+  materializeAgentReview,
+  type ResolvedAgentChange,
+  type SavedAgentPart,
+} from "./agentReview.ts";
+import * as ChangeReviewStore from "./changeReviewStore.ts";
 
 // Reviews are cheap to keep and costly to regenerate; a restart drops them.
 const MAX_CACHED_REVIEWS = 32;
@@ -38,6 +50,11 @@ export class ChangeReviewService extends Context.Service<
   ChangeReviewService,
   {
     readonly get: (input: ChangeReviewGetInput) => Effect.Effect<ChangeReview, ChangeReviewError>;
+    /** The thread's agent adds or replaces changes in the review saved with the thread. */
+    readonly save: (input: {
+      readonly threadId: ThreadId;
+      readonly review: ChangeReviewSaveInput;
+    }) => Effect.Effect<ChangeReviewSaveResult, ChangeReviewError>;
   }
 >()("t3/changeReview/ChangeReviewService") {}
 
@@ -49,7 +66,12 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
   const digest = yield* Digest.Digest;
+  const storeDir = path.join(path.dirname(config.attachmentsDir), "change-reviews");
+  // Saves and generations read, change and write the thread's file; one at a time keeps them whole.
+  const storeLock = yield* Semaphore.make(1);
   const scope = yield* Effect.scope;
   const reviews = new Map<string, Deferred.Deferred<ChangeReview>>();
 
@@ -95,6 +117,32 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Where the thread's agent works: its worktree, else the project folder. */
+  const threadCwd = Effect.fn("ChangeReviewService.threadCwd")(function* (thread: {
+    readonly projectId: Parameters<typeof projects.get>[0];
+    readonly worktreePath: string | null;
+  }) {
+    const project = yield* projects.get(thread.projectId).pipe(Effect.option);
+    const workspaceRoot = Option.flatten(project).pipe(
+      Option.map((value) => value.workspaceRoot),
+      Option.getOrUndefined,
+    );
+    const worktreeExists =
+      thread.worktreePath !== null &&
+      (yield* fileSystem.exists(thread.worktreePath).pipe(Effect.orElseSucceed(() => false)));
+    return worktreeExists && thread.worktreePath !== null ? thread.worktreePath : workspaceRoot;
+  });
+
+  const storeContext = yield* Effect.context<FileSystem.FileSystem | Path.Path | Digest.Digest>();
+  const readStored = (threadId: ThreadId) =>
+    ChangeReviewStore.readStored(storeDir, threadId).pipe(Effect.provideContext(storeContext));
+  const writeStored = (threadId: ThreadId, stored: ChangeReviewStore.StoredReviews) =>
+    ChangeReviewStore.writeStored(storeDir, threadId, stored).pipe(
+      Effect.provideContext(storeContext),
+    );
+  const copyScreenshot = (input: Parameters<typeof ChangeReviewStore.copyScreenshot>[0]) =>
+    ChangeReviewStore.copyScreenshot(input).pipe(Effect.provideContext(storeContext));
+
   const generate = Effect.fn("ChangeReviewService.generate")(function* (input: {
     readonly threadId: ThreadId;
     readonly toTurnCount: number;
@@ -126,16 +174,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(records)) return fallback("The thread's details could not be read.");
 
     const { thread: threadRecord, messages } = records.value;
-    const project = yield* projects.get(threadRecord.projectId).pipe(Effect.option);
-    const workspaceRoot = Option.flatten(project).pipe(
-      Option.map((value) => value.workspaceRoot),
-      Option.getOrUndefined,
-    );
-    const worktreePath = threadRecord.worktreePath;
-    const worktreeExists =
-      worktreePath !== null &&
-      (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
-    const cwd = worktreeExists ? worktreePath : workspaceRoot;
+    const cwd = yield* threadCwd(threadRecord);
     if (cwd === undefined) return fallback("The thread's project folder could not be found.");
 
     const settings = yield* serverSettings.getSettings.pipe(Effect.option);
@@ -186,64 +225,212 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const readDiff = Effect.fn("ChangeReviewService.readDiff")(function* (threadId: ThreadId) {
+    const toTurnCount = yield* latestTurnCount(threadId);
+    const diff = yield* checkpointDiffs
+      .getFullThreadDiff({ threadId, toTurnCount })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ChangeReviewError({ message: "The thread's changes could not be read.", cause }),
+        ),
+      );
+    const diffHash = (yield* digest.digestHex(
+      Digest.sha256,
+      new TextEncoder().encode(reviewDiffMaterial(diff)),
+    )).slice(0, 24);
+    return { toTurnCount, diff, diffHash, parsed: parseReviewDiff(diff) };
+  });
+
+  /** Runs the change review model over the whole diff and keeps the answer with the thread. */
+  const generateAndStore = Effect.fn("ChangeReviewService.generateAndStore")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly toTurnCount: number;
+    readonly diffHash: string;
+    readonly parsed: ReturnType<typeof parseReviewDiff>;
+    readonly regenerate: boolean;
+  }) {
+    // A different review model writes a different review, so it gets its own cache entry.
+    const settings = yield* serverSettings.getSettings.pipe(Effect.option);
+    const model = Option.match(settings, {
+      onNone: () => "",
+      onSome: (value) => {
+        const selection = value.changeReviewModelSelection ?? value.textGenerationModelSelection;
+        return `${selection.instanceId}/${selection.model}`;
+      },
+    });
+    const key = `${input.threadId}:${input.diffHash}:${model}`;
+    const cached = reviews.get(key);
+    if (cached !== undefined && !input.regenerate) return yield* Deferred.await(cached);
+
+    const deferred = yield* Deferred.make<ChangeReview>();
+    remember(key, deferred);
+    // Runs on the service's scope so closing the review mid-generation keeps the answer.
+    yield* generate(input).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Change review failed", { threadId: input.threadId, cause }).pipe(
+          Effect.andThen(DateTime.now),
+          Effect.map((now): ChangeReview => ({
+            threadId: input.threadId,
+            toTurnCount: input.toTurnCount,
+            diffHash: input.diffHash,
+            generatedAt: DateTime.formatIso(now),
+            title: "Thread changes",
+            files: input.parsed.files,
+            source: "fallback",
+            fallbackReason: "The review could not be written.",
+            changes: fallbackChanges(input.parsed.files),
+          })),
+        ),
+      ),
+      Effect.tap((review) =>
+        review.changes.length === 0
+          ? Effect.void
+          : storeLock
+              .withPermits(1)(
+                readStored(input.threadId).pipe(
+                  Effect.flatMap((stored) =>
+                    writeStored(input.threadId, { ...stored, generated: review }),
+                  ),
+                ),
+              )
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Change review could not be saved", { cause }),
+                ),
+              ),
+      ),
+      Effect.flatMap((review) => Deferred.succeed(deferred, review)),
+      Effect.forkIn(scope),
+    );
+    return yield* Deferred.await(deferred);
+  });
+
   const get: ChangeReviewService["Service"]["get"] = Effect.fn("ChangeReviewService.get")(
     function* (input) {
       yield* Effect.annotateCurrentSpan({ "change_review.thread_id": input.threadId });
-      const toTurnCount = yield* latestTurnCount(input.threadId);
-      const diff = yield* checkpointDiffs
-        .getFullThreadDiff({ threadId: input.threadId, toTurnCount })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ChangeReviewError({ message: "The thread's changes could not be read.", cause }),
-          ),
+      const { toTurnCount, diffHash, parsed } = yield* readDiff(input.threadId);
+      if (input.generate === true || input.regenerate === true) {
+        return yield* generateAndStore({
+          threadId: input.threadId,
+          toTurnCount,
+          diffHash,
+          parsed,
+          regenerate: input.regenerate === true,
+        });
+      }
+      const stored = yield* readStored(input.threadId);
+      const generatedAt = DateTime.formatIso(yield* DateTime.now);
+      const agent = stored.agent;
+      const generated = stored.generated;
+      // The newer of the two is what the reviewer last asked for or the agent last said.
+      if (agent !== null && (generated === null || agent.updatedAt >= generated.generatedAt)) {
+        const { changes, outdated } = materializeAgentReview(agent, parsed.files);
+        const threadTitle = yield* threads.getThreadShell(input.threadId).pipe(
+          Effect.map((shell) => shell?.title ?? ""),
+          Effect.orElseSucceed(() => ""),
         );
-      const diffHash = (yield* digest.digestHex(
-        Digest.sha256,
-        new TextEncoder().encode(reviewDiffMaterial(diff)),
-      )).slice(0, 24);
-      // A different review model writes a different review, so it gets its own cache entry.
-      const settings = yield* serverSettings.getSettings.pipe(Effect.option);
-      const model = Option.match(settings, {
-        onNone: () => "",
-        onSome: (value) => {
-          const selection = value.changeReviewModelSelection ?? value.textGenerationModelSelection;
-          return `${selection.instanceId}/${selection.model}`;
-        },
-      });
-      const key = `${input.threadId}:${diffHash}:${model}`;
-      const cached = reviews.get(key);
-      if (cached !== undefined && input.regenerate !== true) return yield* Deferred.await(cached);
-
-      const deferred = yield* Deferred.make<ChangeReview>();
-      remember(key, deferred);
-      const parsed = parseReviewDiff(diff);
-      // Runs on the service's scope so closing the review mid-generation keeps the answer.
-      yield* generate({ threadId: input.threadId, toTurnCount, diffHash, parsed }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Change review failed", { threadId: input.threadId, cause }).pipe(
-            Effect.andThen(DateTime.now),
-            Effect.map((now): ChangeReview => ({
-              threadId: input.threadId,
-              toTurnCount,
-              diffHash,
-              generatedAt: DateTime.formatIso(now),
-              title: "Thread changes",
-              files: parsed.files,
-              source: "fallback",
-              fallbackReason: "The review could not be written.",
-              changes: fallbackChanges(parsed.files),
-            })),
-          ),
-        ),
-        Effect.flatMap((review) => Deferred.succeed(deferred, review)),
-        Effect.forkIn(scope),
-      );
-      return yield* Deferred.await(deferred);
+        return {
+          threadId: input.threadId,
+          toTurnCount,
+          // Stable for the saved review, so progress and comments survive the agent's next turn.
+          diffHash: `agent-${agent.createdAt}`,
+          generatedAt: agent.updatedAt,
+          source: "agent",
+          title: agent.title ?? (threadTitle.trim() || "Thread changes"),
+          files: parsed.files,
+          changes,
+          ...(parsed.truncated ? { truncated: true } : {}),
+          ...(outdated ? { outdated: true } : {}),
+        };
+      }
+      if (generated !== null) {
+        return generated.diffHash === diffHash ? generated : { ...generated, outdated: true };
+      }
+      return {
+        threadId: input.threadId,
+        toTurnCount,
+        diffHash,
+        generatedAt,
+        source: "none",
+        title: "Thread changes",
+        files: parsed.files,
+        changes: [],
+        ...(parsed.truncated ? { truncated: true } : {}),
+      };
     },
   );
 
-  return ChangeReviewService.of({ get });
+  const save: ChangeReviewService["Service"]["save"] = Effect.fn("ChangeReviewService.save")(
+    function* (input) {
+      yield* Effect.annotateCurrentSpan({ "change_review.thread_id": input.threadId });
+      const shell = yield* threads
+        .getThreadShell(input.threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new ChangeReviewError({ message: "This thread could not be found.", cause }),
+          ),
+        );
+      const cwd =
+        shell === null
+          ? undefined
+          : yield* threadCwd({ projectId: shell.projectId, worktreePath: shell.worktreePath });
+      const changes: Array<ResolvedAgentChange> = [];
+      for (const change of input.review.changes) {
+        const parts: Array<SavedAgentPart> = [];
+        for (const part of change.parts) {
+          const beforeImage =
+            part.beforeScreenshot === undefined
+              ? undefined
+              : yield* copyScreenshot({
+                  attachmentsDir: config.attachmentsDir,
+                  threadId: input.threadId,
+                  cwd,
+                  file: part.beforeScreenshot,
+                  alt: `Before: ${part.title}`,
+                });
+          const afterImage =
+            part.afterScreenshot === undefined
+              ? undefined
+              : yield* copyScreenshot({
+                  attachmentsDir: config.attachmentsDir,
+                  threadId: input.threadId,
+                  cwd,
+                  file: part.afterScreenshot,
+                  alt: `After: ${part.title}`,
+                });
+          parts.push({
+            title: part.title.trim(),
+            before: part.before.trim(),
+            after: part.after.trim(),
+            ...(part.example?.trim() ? { example: part.example.trim() } : {}),
+            files: part.files.map((file) => ({
+              ...file,
+              path:
+                cwd !== undefined && path.isAbsolute(file.path)
+                  ? path.relative(cwd, file.path)
+                  : file.path,
+            })),
+            ...(beforeImage === undefined ? {} : { beforeImage }),
+            ...(afterImage === undefined ? {} : { afterImage }),
+          });
+        }
+        changes.push({ ...change, parts });
+      }
+      const now = DateTime.formatIso(yield* DateTime.now);
+      return yield* storeLock.withPermits(1)(
+        Effect.gen(function* () {
+          const stored = yield* readStored(input.threadId);
+          const outcome = applyAgentSave(stored.agent, { title: input.review.title, changes }, now);
+          if (!outcome.ok) return yield* new ChangeReviewError({ message: outcome.message });
+          yield* writeStored(input.threadId, { ...stored, agent: outcome.review });
+          return { changes: outcome.results, totalChanges: outcome.review.changes.length };
+        }),
+      );
+    },
+  );
+
+  return ChangeReviewService.of({ get, save });
 });
 
 export const layer = Layer.effect(ChangeReviewService, make);
