@@ -887,8 +887,7 @@ function ChangeView({
           className="flex flex-col gap-3.5"
         >
           {visualOnly && visualParts.length === 1 ? null : (
-            <h2 className="flex items-center gap-2.5 text-lg font-semibold">
-              <KindBadge kind="visual" />
+            <h2 className="text-lg font-semibold">
               {visualParts.length === 1 ? (
                 <T>What it looks like</T>
               ) : (
@@ -907,7 +906,7 @@ function ChangeView({
             {partIndex === visualParts.length - 1 && otherParts.length > 0 ? (
               // The screenshots lead; how it works is there for whoever wants it.
               <Collapsible key={change.id}>
-                <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 border-t text-sm text-muted-foreground">
+                <CollapsibleTrigger className="group flex h-9 w-full items-center gap-2 text-sm text-muted-foreground">
                   <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
                   <span className="font-medium text-foreground">
                     <T>How it works</T>
@@ -987,7 +986,7 @@ function PartList({
     <div className="flex flex-col">
       {parts.map((changePart, partIndex) => (
         <Collapsible key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}>
-          <CollapsibleTrigger className="group flex min-h-10 w-full items-baseline gap-2 border-t py-2.5 text-start font-medium">
+          <CollapsibleTrigger className="group flex min-h-10 w-full items-baseline gap-2 py-2.5 text-start font-medium">
             <PartNumber number={partIndex + 1} />
             <span className="min-w-0">
               <Marked text={changePart.title} />
