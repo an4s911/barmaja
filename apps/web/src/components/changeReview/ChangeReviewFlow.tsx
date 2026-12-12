@@ -59,6 +59,7 @@ import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
+import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import { StartTruncatedPath } from "../StartTruncatedPath";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -1750,6 +1751,8 @@ function Screenshot({
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const gt = useGT();
   const { url, size } = shot;
   const ratio = size === undefined ? undefined : { aspectRatio: `${size.width} / ${size.height}` };
   if (url._tag === "Loading") return <Skeleton className="aspect-video w-full" style={ratio} />;
@@ -1770,8 +1773,32 @@ function Screenshot({
     setRetried(true);
     void shot.refresh().catch(() => undefined);
   };
+  const viewer = expanded ? (
+    <ExpandedImageDialog
+      preview={{
+        images: [
+          { src: url.url, name: image.alt, ...(image.clip === true ? { type: "video" } : {}) },
+        ],
+        index: 0,
+      }}
+      onClose={() => setExpanded(false)}
+    />
+  ) : null;
+  const opener = (children: ReactNode) => (
+    <>
+      <button
+        type="button"
+        aria-label={gt`Open ${image.alt}`}
+        className="block w-full cursor-zoom-in"
+        onClick={() => setExpanded(true)}
+      >
+        {children}
+      </button>
+      {viewer}
+    </>
+  );
   if (image.clip === true) {
-    return (
+    return opener(
       <video
         ref={clip?.ref}
         src={url.url}
@@ -1790,22 +1817,20 @@ function Screenshot({
         }}
         onError={onError}
         {...clip?.events}
-      />
+      />,
     );
   }
-  return (
-    <a href={url.url} target="_blank" rel="noreferrer">
-      <img
-        src={url.url}
-        alt={image.alt}
-        width={size?.width}
-        height={size?.height}
-        loading="lazy"
-        className={className}
-        style={style}
-        onError={onError}
-      />
-    </a>
+  return opener(
+    <img
+      src={url.url}
+      alt={image.alt}
+      width={size?.width}
+      height={size?.height}
+      loading="lazy"
+      className={className}
+      style={style}
+      onError={onError}
+    />,
   );
 }
 
