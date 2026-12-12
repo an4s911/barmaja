@@ -300,7 +300,6 @@ function SourceRow({
               <span className="text-destructive-foreground">−{source.deletions}</span>
             </span>
             <ReviewBadge source={source} />
-            {source.generating ? <Spinner size="xs" tone="muted" /> : null}
           </span>
         </span>
       </button>

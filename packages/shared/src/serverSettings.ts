@@ -175,19 +175,6 @@ export function resolveSpeechPostProcessingModelSelection(
     : settings.textGenerationModelSelection;
 }
 
-/** Change review follows the text generation model unless its own usable model is set. */
-export function resolveChangeReviewModelSelection(
-  settings: ServerSettings,
-  providers?: ReadonlyArray<ServerProvider>,
-): ModelSelection {
-  const selection = settings.changeReviewModelSelection;
-  return selection &&
-    isModelSelectionProviderEnabled(settings, selection) &&
-    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
-    ? selection
-    : settings.textGenerationModelSelection;
-}
-
 export interface PersistedServerObservabilitySettings {
   readonly otlpTracesUrl: string | undefined;
   readonly otlpMetricsUrl: string | undefined;
@@ -623,9 +610,6 @@ export function applyServerSettingsPatch(
       : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
-      : {}),
-    ...(patch.changeReviewModelSelection !== undefined
-      ? { changeReviewModelSelection: patch.changeReviewModelSelection }
       : {}),
     ...(patch.defaultProjectScripts !== undefined
       ? { defaultProjectScripts: patch.defaultProjectScripts }

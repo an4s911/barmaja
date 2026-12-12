@@ -204,11 +204,6 @@ export function createReviewEnvironmentAtoms<R, E>(
       label: "environment-data:review:change-review-refresh",
       tag: WS_METHODS.changeReviewRefresh,
     }),
-    // Generating a change review may run a model, so it is a guarded command.
-    changeReviewGenerate: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:review:change-review-generate",
-      tag: WS_METHODS.changeReviewGenerate,
-    }),
     changeReviewUpdateProgress: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:review:change-review-progress",
       tag: WS_METHODS.changeReviewUpdateProgress,

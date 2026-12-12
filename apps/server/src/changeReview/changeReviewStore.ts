@@ -3,10 +3,15 @@ import {
   ChangeReviewError,
   ChangeReviewProgress,
   ChangeReviewPullRequestRef,
+  type ChangeReviewBox,
   type ChangeReviewImage,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  IMAGE_DIMENSIONS_HEADER_BYTES,
+  readImageDimensions,
+} from "@t3tools/shared/imageDimensions";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -100,6 +105,7 @@ export const copyScreenshot = Effect.fn("ChangeReviewStore.copyScreenshot")(func
   readonly cwd: string | undefined;
   readonly file: string;
   readonly alt: string;
+  readonly box?: ChangeReviewBox | undefined;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -122,6 +128,15 @@ export const copyScreenshot = Effect.fn("ChangeReviewStore.copyScreenshot")(func
   if (info.type !== "File" || Number(info.size) > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
     return yield* failure(`The screenshot ${input.file} must be a file under 10 MB.`);
   }
+  const header = yield* fileSystem.open(source).pipe(
+    Effect.flatMap((file) => file.readAlloc(IMAGE_DIMENSIONS_HEADER_BYTES)),
+    Effect.scoped,
+    Effect.option,
+  );
+  const size = Option.flatten(header).pipe(
+    Option.flatMap((bytes) => Option.fromNullishOr(readImageDimensions(bytes))),
+    Option.getOrNull,
+  );
   const attachmentId = createAttachmentId(input.threadId);
   if (attachmentId === null) return yield* failure("The screenshot could not be stored.");
   yield* fileSystem
@@ -136,5 +151,10 @@ export const copyScreenshot = Effect.fn("ChangeReviewStore.copyScreenshot")(func
       ),
     )
     .pipe(Effect.mapError(storeFailure));
-  return { attachmentId, alt: input.alt } satisfies ChangeReviewImage;
+  return {
+    attachmentId,
+    alt: input.alt,
+    ...(size === null ? {} : { width: size.width, height: size.height }),
+    ...(input.box === undefined ? {} : { box: input.box }),
+  } satisfies ChangeReviewImage;
 });

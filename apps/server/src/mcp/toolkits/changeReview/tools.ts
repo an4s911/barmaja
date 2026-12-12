@@ -1,4 +1,6 @@
 import {
+  ChangeReviewReadInput,
+  ChangeReviewReadResult,
   ChangeReviewSaveInput,
   ChangeReviewSaveResult,
   OrchestratorMcpFailure,
@@ -9,21 +11,41 @@ import * as ChangeReviewService from "../../../changeReview/ChangeReviewService.
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
-/** Barmaja: the thread's agent explains its own changes for the user's change review. */
+const dependencies = [
+  ChangeReviewService.ChangeReviewService,
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+];
+
+/** Barmaja: agents read and write the reviews the user walks in Change review. */
 export const ChangeReviewToolkit = Toolkit.make(
   Tool.make("t3_change_review_save", {
     failure: OrchestratorMcpFailure,
     failureMode: "return",
-    dependencies: [
-      ChangeReviewService.ChangeReviewService,
-      McpInvocationContext.McpInvocationContext,
-      ThreadManagementService.ThreadManagementService,
-    ],
-    description:
-      "Save what you changed so the user can review it step by step; it joins the change review of the branch or worktree you work in. Call it at the end of every turn that changed files, with that turn's changes only. Each change is one logical change: `kind` is `logic`, `visual` (looks different on screen) or `minor` (renames, formatting, small fixes). Write `title`, `why`, `before` and `after` in plain words someone who does not read code follows; add an `example` when it helps. Wrap names the user sees on screen or in code in «» (the «Save» button, «parseDate»). `files` lists repo-relative paths, with the new file's `lines` when only part of a file belongs to the change. For a visual change, take a before screenshot BEFORE you edit and an after screenshot once done, and pass their file paths as `beforeScreenshot` and `afterScreenshot`. To revise a change you saved earlier, send it again in full with its `id`: it keeps its place and shows as updated. Leave `id` out to add a change.",
+    dependencies,
+    description: [
+      "Save what changed so the user can review it one change at a time. Keep every text short: title ≤ 60 characters, why ≤ 140, before ≤ 140, after ≤ 140, example ≤ 100. The reviewer reads the title, glances at the rest and presses Next. Longer text is rejected with a request to shorten it.",
+      "When: at the end of every turn that changed files, with that turn's changes only, or when asked to write or update a review.",
+      "Where: `source` is the review to save to (a key from t3_change_review_read or the request); leave it out to save to the branch or worktree you work in.",
+      "Each change is one logical change. `kind` is `logic`, `visual` (looks different on screen) or `minor` (renames, formatting, small fixes). Write in plain words for someone who doesn't read code, and wrap names the user sees on screen or in code in «» (the «Save» button, «parseDate»). `files` lists repo-relative paths, with the changed lines in the new file when only part of a file belongs to the change.",
+      'Visual changes: take a Before screenshot of the whole page BEFORE you edit, and an After screenshot of the same page when done. If the change is already made, capture Before from the base, for example in a temporary worktree. Give `page` (the path shown in the browser bar, like /pricing), `label` (what changed, ≤ 30 characters, like "3 cards") and `change` (`added`, `changed` or `removed`). Give `beforeBox` and `afterBox`, the changed area as x, y, width and height in screenshot pixels. For something added, beforeBox is the line where it will appear (height 0); for something removed, afterBox is the line where it was. The review draws the red marker and the close-up from these boxes; don\'t draw on the screenshots. If the project has light and dark themes, also pass `beforeScreenshotDark` and `afterScreenshotDark`, taken the same way.',
+      "To revise a change you saved earlier, send it again in full with its `id`: it keeps its place and shows as updated. Leave `id` out to add a change.",
+    ].join("\n\n"),
     parameters: ChangeReviewSaveInput,
     success: ChangeReviewSaveResult,
   })
+    .annotate(Tool.Destructive, false)
+    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileChangeReviewOff),
+  Tool.make("t3_change_review_read", {
+    failure: OrchestratorMcpFailure,
+    failureMode: "return",
+    dependencies,
+    description:
+      "Read one source of this project's change review: its saved changes (ids, kinds, titles and parts) and the edits no saved change describes yet, as diff hunks. Use it before t3_change_review_save when asked to write or update a review. `source` is the key from the request, such as `main`, `branch:feature-x` or a pull request key; leave it out for the branch or worktree you work in. Long diffs are cut and marked `truncated`; read the files themselves for the rest.",
+    parameters: ChangeReviewReadInput,
+    success: ChangeReviewReadResult,
+  })
+    .annotate(Tool.Readonly, true)
     .annotate(Tool.Destructive, false)
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileChangeReviewOff),
 );

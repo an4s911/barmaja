@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
@@ -23,12 +22,13 @@ import {
   EllipsisIcon,
   FlagIcon,
   InfoIcon,
-  ListChecksIcon,
   MessageSquareIcon,
-  RefreshCwIcon,
+  MoonIcon,
+  SunIcon,
 } from "lucide-react";
 import {
   createContext,
+  type CSSProperties,
   type ReactElement,
   type ReactNode,
   use,
@@ -39,6 +39,7 @@ import {
 } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { m } from "~/i18n/messages";
 import { cn, newMessageId } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
@@ -57,9 +58,11 @@ import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   buildChangeRequestMessage,
+  buildReviewRequestMessage,
   type ChangeReviewSession,
   currentPosition,
   EMPTY_CHANGE_REVIEW_SESSION,
@@ -109,12 +112,6 @@ export function ChangeReviewFlow({
   );
   const state = query.data;
   const thread = useQuietThreadShell(threadRef);
-  const canOperate = useAtomValue(
-    reviewEnvironment.changeReviewGenerate.permissionAtom(environmentId),
-  );
-  const generateCommand = useAtomCommand(reviewEnvironment.changeReviewGenerate, {
-    reportFailure: false,
-  });
   const saveProgress = useAtomCommand(reviewEnvironment.changeReviewUpdateProgress, {
     reportFailure: false,
   });
@@ -180,13 +177,40 @@ export function ChangeReviewFlow({
     );
   };
 
-  const generate = async (regenerate: boolean) => {
-    const result = await generateCommand({
-      environmentId,
-      input: { projectId, sourceKey, regenerate },
+  // Reviews are written by the open thread's agent, never by a model on its own.
+  const askAgent = async (kind: "write" | "update") => {
+    if (source === null || thread === null || threadRef === null || busy) return;
+    setBusy(true);
+    const result = await startTurn({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: buildReviewRequestMessage(source, kind),
+          attachments: [],
+        },
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        dispatchMode: "queue",
+        createdAt: new Date().toISOString(),
+      },
     });
-    if (result._tag === "Failure") failed(m(msg("The review could not be generated")), result);
+    setBusy(false);
+    if (result._tag === "Failure") {
+      failed(m(msg("Could not ask the agent")), result);
+      return;
+    }
+    toastManager.add({
+      type: "success",
+      title:
+        kind === "write"
+          ? m(msg("Asked this thread's agent to write the review"))
+          : m(msg("Asked this thread's agent to update the review")),
+    });
   };
+  const canAsk = thread !== null && source !== null;
 
   const position = review === null ? null : currentPosition(review, session);
   const steps = review === null ? [] : reviewSteps(review);
@@ -285,7 +309,6 @@ export function ChangeReviewFlow({
     onBack();
   };
 
-  const generating = state?.generating === true;
   const empty = review !== null && review.files.length === 0 && review.changes.length === 0;
 
   return (
@@ -295,11 +318,8 @@ export function ChangeReviewFlow({
         review={review}
         session={session}
         position={position}
-        generating={generating}
-        canRegenerate={canOperate && review !== null && review.changes.length > 0}
         onBack={onBack}
         onGoTo={goTo}
-        onRegenerate={() => void generate(true)}
       />
       <ReviewEnvironment value={environmentId}>
         <ScrollArea className="min-h-0 flex-1" observeContent>
@@ -318,7 +338,7 @@ export function ChangeReviewFlow({
                 }
               />
             ) : state === null ? (
-              <ReviewLoading generating={false} />
+              <ReviewLoading />
             ) : source === null ? (
               <ReviewNotice
                 title={gt`These changes are gone`}
@@ -340,19 +360,16 @@ export function ChangeReviewFlow({
                 title={gt`Nothing to review`}
                 body={gt`There are no changes here right now.`}
               />
-            ) : review.changes.length === 0 && generating ? (
-              <ReviewLoading generating />
             ) : review.changes.length === 0 ? (
               <ReviewNotice
                 title={gt`No review saved yet`}
-                body={gt`No agent saved a review of these changes. Generate one with the change review model.`}
+                body={gt`No agent saved a review of these changes. Ask this thread's agent to write one.`}
                 action={
-                  canOperate ? (
-                    <Button onClick={() => void generate(false)}>
-                      <ListChecksIcon />
-                      <T>Generate review</T>
-                    </Button>
-                  ) : undefined
+                  <AskAgentButton
+                    label={<T>Generate review</T>}
+                    disabled={!canAsk || busy}
+                    onClick={() => void askAgent("write")}
+                  />
                 }
               />
             ) : change ? (
@@ -367,7 +384,8 @@ export function ChangeReviewFlow({
                     comments: { ...previous.comments, [change.id]: text },
                   }))
                 }
-                onRegenerate={() => void generate(true)}
+                canAsk={canAsk && !busy}
+                onUpdate={() => void askAgent("update")}
               />
             ) : (
               <FinishView
@@ -407,21 +425,15 @@ function FlowHeader({
   review,
   session,
   position,
-  generating,
-  canRegenerate,
   onBack,
   onGoTo,
-  onRegenerate,
 }: {
   source: ChangeReviewSource | null;
   review: ChangeReview | null;
   session: ChangeReviewSession;
   position: string | null;
-  generating: boolean;
-  canRegenerate: boolean;
   onBack: () => void;
   onGoTo: (position: string) => void;
-  onRegenerate: () => void;
 }) {
   const gt = useGT();
   const steps = review === null || review.changes.length === 0 ? [] : reviewSteps(review);
@@ -470,16 +482,6 @@ function FlowHeader({
           </TooltipPopup>
         </Tooltip>
         {source?.uncommitted ? <UncommittedDot /> : null}
-        {generating ? (
-          <Spinner size="md" tone="muted" aria-label={gt`Writing the review`} />
-        ) : canRegenerate ? (
-          <Tooltip>
-            <TooltipTrigger render={<Button size="xs" variant="outline" onClick={onRegenerate} />}>
-              <T>Regenerate</T>
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">{gt`Replace this review with a new one written by the change review model`}</TooltipPopup>
-          </Tooltip>
-        ) : null}
         {steps.length > 0 && position !== FINISH_POSITION ? (
           <Button size="xs" variant="outline" onClick={() => onGoTo(FINISH_POSITION)}>
             <T>Finish</T>
@@ -605,7 +607,8 @@ function ProgressSegment({
               : change.kind === "minor"
                 ? "w-2 @xl:w-3"
                 : "w-3 @xl:w-6",
-            !current && (viewed ? "bg-foreground/60" : "bg-border"),
+            // Not viewed stays visible on dark themes, where the border color nearly disappears.
+            !current && (viewed ? "bg-foreground/60" : "bg-foreground/20"),
           )}
         />
       </TooltipTrigger>
@@ -697,7 +700,8 @@ function ChangeView({
   total,
   session,
   onComment,
-  onRegenerate,
+  canAsk,
+  onUpdate,
 }: {
   review: ChangeReview;
   change: ReviewStep;
@@ -705,44 +709,35 @@ function ChangeView({
   total: number;
   session: ChangeReviewSession;
   onComment: (text: string) => void;
-  onRegenerate: () => void;
+  canAsk: boolean;
+  onUpdate: () => void;
 }) {
   const gt = useGT();
   const comment = session.comments[change.id] ?? "";
   const request = session.requests[change.id] ?? "";
   const updates = stepUpdates(change);
+  const [codeShownFor, setCodeShownFor] = useState<string | null>(null);
+  const showCode = codeShownFor === change.id;
+  // The artifact leads a change with its screenshots; the parts without them follow as numbered rows.
+  const visualParts = change.members ? [] : change.parts.filter(partHasShots);
+  const otherParts = change.members ? [] : change.parts.filter((value) => !partHasShots(value));
+  const visualOnly = change.kind === "visual" && change.secondaryKind === undefined;
+  const visualCode = visualParts.flatMap((value) => partCodeBlocks(review.files, value));
   return (
     <>
-      {review.source === "fallback" ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-4 py-3 text-sm text-muted-foreground">
-          <InfoIcon className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <T>
-              These changes are grouped by file because no summary could be written:{" "}
-              <Var>{review.fallbackReason ?? ""}</Var>
-            </T>
-          </span>
-          <Button size="compact" variant="outline" onClick={onRegenerate}>
-            <RefreshCwIcon />
-            <T>Try again</T>
-          </Button>
-        </div>
-      ) : review.outdated ? (
+      {review.outdated ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/32 bg-warning/8 px-4 py-3 text-sm">
           <InfoIcon className="size-4 shrink-0 text-warning-foreground" />
           <span className="min-w-0 flex-1">
-            {review.source === "agent" ? (
-              <T>
-                The code changed in ways this review does not describe. Those edits are listed by
-                file at the end.
-              </T>
-            ) : (
-              <T>The code changed after this review was written.</T>
-            )}
+            <T>The code changed since this review was saved.</T>
           </span>
-          <Button size="compact" variant="outline" onClick={onRegenerate}>
-            <T>Regenerate</T>
-          </Button>
+          <AskAgentButton
+            label={<T>Update review</T>}
+            size="compact"
+            variant="outline"
+            disabled={!canAsk}
+            onClick={onUpdate}
+          />
         </div>
       ) : null}
       <section className="flex flex-col gap-3.5">
@@ -800,6 +795,37 @@ function ChangeView({
                 </PopoverPopup>
               </Popover>
             ) : null}
+            {visualCode.length > 0 ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon"
+                      variant={showCode ? "secondary" : "outline"}
+                      aria-label={gt`View code`}
+                      aria-pressed={showCode}
+                      onClick={() => setCodeShownFor(showCode ? null : change.id)}
+                    />
+                  }
+                >
+                  <CodeIcon />
+                </TooltipTrigger>
+                <TooltipPopup>
+                  <T>View code</T>
+                  <span className="ms-1.5 font-mono text-xs">
+                    {visualCode.length === 1 ? (
+                      visualCode[0]?.file.path.split("/").at(-1)
+                    ) : (
+                      <T>
+                        <Var>{visualCode.length}</Var> files
+                      </T>
+                    )}{" "}
+                    +{visualCode.reduce((sum, block) => sum + block.additions, 0)} −
+                    {visualCode.reduce((sum, block) => sum + block.deletions, 0)}
+                  </span>
+                </TooltipPopup>
+              </Tooltip>
+            ) : null}
             <NotePopover
               key={`comment:${change.id}`}
               value={comment}
@@ -822,7 +848,11 @@ function ChangeView({
         <h1 className="text-balance text-2xl font-semibold tracking-tight @xl:text-3xl">
           <Marked text={stepTitle(change, gt)} />
         </h1>
-        {change.why.length > 0 ? (
+        {change.why.length > 0 && visualOnly ? (
+          <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
+            <Marked text={change.why.replace(/^why:\s*/i, "")} />
+          </p>
+        ) : change.why.length > 0 ? (
           <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
             <T>
               Why:{" "}
@@ -840,6 +870,25 @@ function ChangeView({
           </p>
         ) : null}
       </section>
+      {visualParts.map((changePart) => (
+        <section
+          key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}
+          className="flex flex-col gap-3.5"
+        >
+          {visualOnly && visualParts.length === 1 ? null : (
+            <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+              <KindBadge kind="visual" />
+              {visualParts.length === 1 ? (
+                <T>What it looks like</T>
+              ) : (
+                <Marked text={changePart.title} />
+              )}
+            </h2>
+          )}
+          <ScreenshotStage part={changePart} />
+          {showCode ? <PartCode review={review} part={changePart} defaultOpen /> : null}
+        </section>
+      ))}
       <div className="flex flex-col">
         {change.members
           ? change.members.map((member, memberIndex) => (
@@ -850,7 +899,7 @@ function ChangeView({
                 number={memberIndex + 1}
               />
             ))
-          : change.parts.map((changePart, partIndex) => (
+          : otherParts.map((changePart, partIndex) => (
               <PartView
                 key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}
                 review={review}
@@ -957,11 +1006,12 @@ function MinorMemberView({
   );
 }
 
+function partHasShots(changePart: ChangeReviewPart) {
+  return changePart.beforeImage !== undefined || changePart.afterImage !== undefined;
+}
+
 function PartBody({ review, part: changePart }: { review: ChangeReview; part: ChangeReviewPart }) {
-  const blocks = partCodeBlocks(review.files, changePart);
-  const additions = blocks.reduce((sum, block) => sum + block.additions, 0);
-  const deletions = blocks.reduce((sum, block) => sum + block.deletions, 0);
-  const hasShots = changePart.beforeImage !== undefined || changePart.afterImage !== undefined;
+  const hasShots = partHasShots(changePart);
   const hasStory = !hasShots && (changePart.before.length > 0 || changePart.after.length > 0);
   return (
     <>
@@ -995,80 +1045,197 @@ function PartBody({ review, part: changePart }: { review: ChangeReview; part: Ch
           </span>
         </div>
       ) : null}
-      {blocks.length > 0 ? (
-        <Collapsible>
-          {/* Sticks while its code scrolls past, so the code can be closed from anywhere. */}
-          <CollapsibleTrigger className="group sticky top-0 z-20 flex h-9 w-full items-center gap-2 bg-background text-sm text-muted-foreground">
-            <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
-            <CodeIcon className="size-4 shrink-0" />
-            <span className="font-medium text-foreground">
-              <T>Code</T>
-            </span>
-            <span className="min-w-0 truncate font-mono text-xs">
-              {blocks.length === 1 ? (
-                blocks[0]?.file.path
-              ) : (
-                <T>
-                  <Var>{blocks.length}</Var> files
-                </T>
-              )}{" "}
-              <span className="text-success-foreground">+{additions}</span>{" "}
-              <span className="text-destructive-foreground">−{deletions}</span>
-            </span>
-          </CollapsibleTrigger>
-          {/* Visible overflow keeps the file headers inside sticky. */}
-          <CollapsiblePanel animate={false} className="overflow-visible">
-            <div className="mt-1 flex flex-col gap-3">
-              {blocks.map((block) => (
-                <CodeBlockView key={block.file.path} block={block} />
-              ))}
-            </div>
-          </CollapsiblePanel>
-        </Collapsible>
-      ) : null}
+      <PartCode review={review} part={changePart} />
     </>
   );
 }
 
-/** The agent's Before → After screenshots on a neutral stage, each framed like a browser window. */
+type StageView = "whole" | "close";
+type ImageSize = { width: number; height: number };
+type ChangeReviewBox = NonNullable<ChangeReviewImage["box"]>;
+
+function percent(value: number) {
+  return `${value * 100}%`;
+}
+
+/** Keeps a capture to about a third of the window's height, so the pair fits one view. */
+function fitHeight(size: ImageSize | undefined) {
+  return size === undefined ? undefined : { maxWidth: `calc(36vh * ${size.width / size.height})` };
+}
+
+/** The area shown in the close-up: the marked box with room around it, kept inside the capture. */
+function closeUpArea(box: ChangeReviewBox, size: ImageSize): ChangeReviewBox {
+  const pad = Math.max(24, Math.max(box.width, box.height) * 0.35);
+  let left = box.x - pad;
+  let right = box.x + box.width + pad;
+  let top = box.y - pad;
+  let bottom = box.y + box.height + pad;
+  const width = right - left;
+  const height = bottom - top;
+  if (width < height * 1.4) {
+    left -= (height * 1.4 - width) / 2;
+    right += (height * 1.4 - width) / 2;
+  } else if (width > height * 3) {
+    top -= (width / 3 - height) / 2;
+    bottom += (width / 3 - height) / 2;
+  }
+  left = Math.max(0, left);
+  top = Math.max(0, top);
+  right = Math.min(size.width, right);
+  bottom = Math.min(size.height, bottom);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function PartCode({
+  review,
+  part: changePart,
+  defaultOpen = false,
+}: {
+  review: ChangeReview;
+  part: ChangeReviewPart;
+  defaultOpen?: boolean;
+}) {
+  const blocks = partCodeBlocks(review.files, changePart);
+  if (blocks.length === 0) return null;
+  const additions = blocks.reduce((sum, block) => sum + block.additions, 0);
+  const deletions = blocks.reduce((sum, block) => sum + block.deletions, 0);
+  return (
+    <Collapsible defaultOpen={defaultOpen}>
+      {/* Sticks while its code scrolls past, so the code can be closed from anywhere. */}
+      <CollapsibleTrigger className="group sticky top-0 z-20 flex h-9 w-full items-center gap-2 bg-background text-sm text-muted-foreground">
+        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+        <CodeIcon className="size-4 shrink-0" />
+        <span className="font-medium text-foreground">
+          <T>Code</T>
+        </span>
+        <span className="min-w-0 truncate font-mono text-xs">
+          {blocks.length === 1 ? (
+            blocks[0]?.file.path
+          ) : (
+            <T>
+              <Var>{blocks.length}</Var> files
+            </T>
+          )}{" "}
+          <span className="text-success-foreground">+{additions}</span>{" "}
+          <span className="text-destructive-foreground">−{deletions}</span>
+        </span>
+      </CollapsibleTrigger>
+      {/* Visible overflow keeps the file headers inside sticky. */}
+      <CollapsiblePanel animate={false} className="overflow-visible">
+        <div className="mt-1 flex flex-col gap-3">
+          {blocks.map((block) => (
+            <CodeBlockView key={block.file.path} block={block} />
+          ))}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+/** The agent's Before → After screenshots on a neutral stage, as whole pages or a close-up. */
 function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
-  const before = useScreenshot(changePart.beforeImage);
-  const after = useScreenshot(changePart.afterImage);
+  const gt = useGT();
+  const appearance = useRenderedAppearance();
+  const [view, setView] = useState<StageView>("whole");
+  const [siteTheme, setSiteTheme] = useState<"light" | "dark" | null>(null);
+  const hasDark =
+    changePart.beforeImageDark !== undefined || changePart.afterImageDark !== undefined;
+  const dark = hasDark && (siteTheme ?? appearance) === "dark";
+  const before = useScreenshot(
+    dark ? (changePart.beforeImageDark ?? changePart.beforeImage) : changePart.beforeImage,
+  );
+  const after = useScreenshot(
+    dark ? (changePart.afterImageDark ?? changePart.afterImage) : changePart.afterImage,
+  );
   const sizes = [before, after].flatMap((shot) => (shot.size === undefined ? [] : [shot.size]));
-  // Phone captures sit side by side at a readable size instead of filling the panel's width.
+  // Phone captures sit side by side even in a narrow panel, so the pair stays in one view.
   const tall = sizes.length > 0 && sizes.every((size) => size.height > size.width * 1.2);
+  const hasBoxes = before.image?.box !== undefined || after.image?.box !== undefined;
+  const closeUp = hasBoxes && view === "close";
+  const changeWord =
+    changePart.change === "added"
+      ? gt`Added`
+      : changePart.change === "removed"
+        ? gt`Removed`
+        : changePart.change === "changed"
+          ? gt`Changed`
+          : undefined;
+  const caption = [changeWord, changePart.label ?? changePart.page]
+    .filter((value) => value !== undefined && value.length > 0)
+    .join(" · ");
   return (
     <figure className="flex flex-col gap-5 rounded-xl bg-foreground/5 p-3.5 @xl:rounded-2xl @xl:px-6 @xl:pt-5 @xl:pb-7">
-      <div className="flex flex-wrap items-center justify-end gap-3.5 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <StageLine dashed />
-          <T>Before</T>
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <StageLine />
-          <T>After</T>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {hasBoxes ? (
+          <ToggleGroup
+            aria-label={gt`Screenshot view`}
+            value={[view]}
+            onValueChange={(next) => {
+              const value = next[0];
+              if (value === "whole" || value === "close") setView(value);
+            }}
+          >
+            <Toggle value="whole">
+              <T>Whole page</T>
+            </Toggle>
+            <Toggle value="close">
+              <T>Close-up</T>
+            </Toggle>
+          </ToggleGroup>
+        ) : (
+          <span />
+        )}
+        <span className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+          {caption.length > 0 ? <span>{caption}</span> : null}
+          <span className="inline-flex items-center gap-1.5">
+            <StageLine dashed />
+            <T>Before</T>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <StageLine />
+            <T>After</T>
+          </span>
+          {hasDark ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    aria-label={gt`Switch screenshot theme`}
+                    onClick={() => setSiteTheme(dark ? "light" : "dark")}
+                  />
+                }
+              >
+                {dark ? <MoonIcon /> : <SunIcon />}
+                {dark ? <T>Dark</T> : <T>Light</T>}
+              </TooltipTrigger>
+              <TooltipPopup>
+                <T>Show the screenshots in the site’s light or dark theme</T>
+              </TooltipPopup>
+            </Tooltip>
+          ) : null}
         </span>
       </div>
       <div
         className={cn(
           "grid items-start",
-          tall
-            ? "grid-cols-[repeat(2,minmax(0,20rem))] justify-center gap-4 @xl:gap-6"
-            : "grid-cols-1 gap-6 @xl:grid-cols-2",
+          tall || closeUp ? "grid-cols-2 gap-4 @xl:gap-6" : "grid-cols-1 gap-6 @xl:grid-cols-2",
         )}
       >
         <StageColumn
-          label={<T>Before</T>}
-          dashed
+          side="before"
           shot={before}
-          empty={<T>Nothing here before</T>}
-          caption={changePart.before}
+          otherBox={after.image?.box}
+          closeUp={closeUp}
+          page={changePart.page}
         />
         <StageColumn
-          label={<T>After</T>}
+          side="after"
           shot={after}
-          empty={<T>Removed</T>}
-          caption={changePart.after}
+          otherBox={before.image?.box}
+          closeUp={closeUp}
+          page={changePart.page}
         />
       </div>
     </figure>
@@ -1083,13 +1250,19 @@ function useScreenshot(image: ChangeReviewImage | undefined) {
       : ({ _tag: "attachment", attachmentId: image.attachmentId, disposition: "inline" } as const);
   const url = useAssetUrlState(environmentId, resource);
   const refresh = useAssetUrlRefresh(environmentId, resource);
+  const stored =
+    image?.width !== undefined && image.height !== undefined
+      ? { width: image.width, height: image.height }
+      : undefined;
   return {
     image,
     url,
     refresh,
-    size: url._tag === "Success" ? url.imageDimensions : undefined,
+    size: stored ?? (url._tag === "Success" ? url.imageDimensions : undefined),
   };
 }
+
+type Shot = ReturnType<typeof useScreenshot>;
 
 function StageLine({ dashed = false }: { dashed?: boolean }) {
   return (
@@ -1101,57 +1274,146 @@ function StageLine({ dashed = false }: { dashed?: boolean }) {
 }
 
 function StageColumn({
-  label,
-  dashed = false,
+  side,
   shot,
-  empty,
-  caption,
+  otherBox,
+  closeUp,
+  page,
 }: {
-  label: ReactNode;
-  dashed?: boolean;
-  shot: ReturnType<typeof useScreenshot>;
-  empty: ReactNode;
-  caption: string;
+  side: "before" | "after";
+  shot: Shot;
+  otherBox: ChangeReviewBox | undefined;
+  closeUp: boolean;
+  page: string | undefined;
 }) {
+  const dashed = side === "before";
+  const empty = side === "before" ? <T>Nothing here before</T> : <T>Removed</T>;
+  // A side without its own box marks the same area as the other side: both show one page.
+  const box =
+    shot.image?.box ?? (otherBox !== undefined && otherBox.height > 0 ? otherBox : undefined);
+  const area =
+    closeUp && box !== undefined && box.height > 0 && shot.size !== undefined
+      ? closeUpArea(box, shot.size)
+      : undefined;
   return (
-    <div className="flex min-w-0 flex-col gap-2.5">
+    <div
+      className="mx-auto flex w-full min-w-0 flex-col gap-2.5"
+      style={fitHeight(area ?? (closeUp ? undefined : shot.size))}
+    >
       <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <StageLine dashed={dashed} />
-        {label}
+        {side === "before" ? <T>Before</T> : <T>After</T>}
       </span>
       <div className="rounded-lg shadow-md">
         <div className="overflow-hidden rounded-lg border bg-background">
-          <div aria-hidden className="flex h-[22px] items-center gap-1 border-b bg-muted px-2">
-            <span className="size-1.5 rounded-full bg-foreground/20" />
-            <span className="size-1.5 rounded-full bg-foreground/20" />
-            <span className="size-1.5 rounded-full bg-foreground/20" />
-          </div>
-          {shot.image === undefined ? (
-            <div className="grid min-h-40 place-items-center p-6">
+          {closeUp ? null : (
+            <div aria-hidden className="flex h-6 items-center gap-1 border-b bg-muted px-2">
+              <span className="size-1.5 rounded-full bg-foreground/20" />
+              <span className="size-1.5 rounded-full bg-foreground/20" />
+              <span className="size-1.5 rounded-full bg-foreground/20" />
+              {page !== undefined && page.length > 0 ? (
+                <span className="ms-2 min-w-0 flex-1 truncate rounded-sm bg-background px-1.5 font-mono text-xs leading-4 text-muted-foreground">
+                  {page}
+                </span>
+              ) : null}
+            </div>
+          )}
+          {shot.image === undefined || (closeUp && area === undefined) ? (
+            <div className={cn("grid place-items-center p-6", closeUp ? "h-40" : "min-h-40")}>
               <span className="grid min-h-14 w-full max-w-72 place-items-center rounded-xl border-2 border-dashed border-destructive px-4 text-center text-sm text-muted-foreground">
                 {empty}
               </span>
             </div>
+          ) : area !== undefined && box !== undefined && shot.size !== undefined ? (
+            <div
+              className="relative overflow-hidden"
+              style={{ aspectRatio: `${area.width} / ${area.height}` }}
+            >
+              <Screenshot
+                shot={shot}
+                image={shot.image}
+                className="absolute max-w-none"
+                style={{
+                  width: percent(shot.size.width / area.width),
+                  left: percent(-area.x / area.width),
+                  top: percent(-area.y / area.height),
+                }}
+              />
+              <Marker
+                side={side}
+                box={{ ...box, x: box.x - area.x, y: box.y - area.y }}
+                size={area}
+              />
+            </div>
           ) : (
-            <Screenshot shot={shot} image={shot.image} />
+            <div className="relative">
+              <Screenshot shot={shot} image={shot.image} className="block h-auto w-full" />
+              {box !== undefined && shot.size !== undefined ? (
+                <Marker side={side} box={box} size={shot.size} />
+              ) : null}
+            </div>
           )}
         </div>
       </div>
-      {caption.length > 0 ? (
-        <span className="text-sm text-muted-foreground">
-          <Marked text={caption} />
-        </span>
-      ) : null}
     </div>
+  );
+}
+
+/** The red marker: dashed on Before, solid on After; a box with no height marks where something was or will be. */
+function Marker({
+  side,
+  box,
+  size,
+}: {
+  side: "before" | "after";
+  box: ChangeReviewBox;
+  size: ImageSize;
+}) {
+  const dashed = side === "before";
+  const position = {
+    left: percent(box.x / size.width),
+    top: percent(box.y / size.height),
+    width: percent(box.width / size.width),
+  };
+  if (box.height === 0) {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute border-t-2 border-destructive",
+          dashed ? "border-dashed" : "border-solid",
+        )}
+        style={position}
+      >
+        <span className="absolute -top-2.5 end-0 rounded-sm bg-destructive px-1 text-xs leading-4 text-white">
+          {side === "before" ? <T>added here</T> : <T>removed here</T>}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        // Padding plus border sit outside the box; the shift keeps the marked area centred.
+        "pointer-events-none absolute box-content -translate-x-1 -translate-y-1 rounded-md border-2 border-destructive p-0.5",
+        dashed ? "border-dashed" : "border-solid",
+      )}
+      style={{ ...position, height: percent(box.height / size.height) }}
+    />
   );
 }
 
 function Screenshot({
   shot,
   image,
+  className,
+  style,
 }: {
-  shot: ReturnType<typeof useScreenshot>;
+  shot: Shot;
   image: ChangeReviewImage;
+  className: string;
+  style?: CSSProperties;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
@@ -1169,14 +1431,15 @@ function Screenshot({
     );
   }
   return (
-    <a href={url.url} target="_blank" rel="noreferrer" className="block">
+    <a href={url.url} target="_blank" rel="noreferrer">
       <img
         src={url.url}
         alt={image.alt}
         width={size?.width}
         height={size?.height}
         loading="lazy"
-        className="block h-auto w-full"
+        className={className}
+        style={style}
         onError={() => {
           setFailedUrl(url.url);
           // A signed URL expires; mint a fresh one once before giving up.
@@ -1597,16 +1860,46 @@ function FinishView({
   );
 }
 
-function ReviewLoading({ generating }: { generating: boolean }) {
+/** Asks the open thread's agent; without a thread beside the panel there is no one to ask. */
+function AskAgentButton({
+  label,
+  disabled,
+  onClick,
+  size,
+  variant,
+}: {
+  label: ReactNode;
+  disabled: boolean;
+  onClick: () => void;
+  size?: "compact";
+  variant?: "outline";
+}) {
+  const gt = useGT();
+  const button = (
+    <Button
+      {...(size === undefined ? {} : { size })}
+      {...(variant === undefined ? {} : { variant })}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+  if (!disabled) return button;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span tabIndex={0} />}>{button}</TooltipTrigger>
+      <TooltipPopup side="bottom">{gt`Open a thread in this project to ask its agent`}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function ReviewLoading() {
   return (
     <div className="flex flex-col gap-4" aria-busy>
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner />
-        {generating ? (
-          <T>Reading the changes and writing the review. This can take a minute.</T>
-        ) : (
-          <T>Loading the review.</T>
-        )}
+        <T>Loading the review.</T>
       </span>
       <Skeleton className="h-10 w-3/4" />
       <Skeleton className="h-6 w-1/2" />

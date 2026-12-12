@@ -202,7 +202,6 @@ import {
 import {
   ChangeReviewApproveInput,
   ChangeReviewError,
-  ChangeReviewGenerateInput,
   ChangeReviewProgressInput,
   ChangeReviewProjectInput,
   ChangeReviewProjectState,
@@ -606,7 +605,6 @@ export const WS_METHODS = {
   changeReviewSubscribeProject: "changeReview.subscribeProject",
   changeReviewSubscribeSource: "changeReview.subscribeSource",
   changeReviewRefresh: "changeReview.refresh",
-  changeReviewGenerate: "changeReview.generate",
   changeReviewUpdateProgress: "changeReview.updateProgress",
   changeReviewApprove: "changeReview.approve",
   changeReviewAddPullRequest: "changeReview.addPullRequest",
@@ -2164,12 +2162,6 @@ const WsChangeReviewRefreshRpc = Rpc.make(WS_METHODS.changeReviewRefresh, {
   error: ChangeReviewRpcError,
 });
 
-// Starts generation and returns; the review reaches subscribers when it is written.
-const WsChangeReviewGenerateRpc = Rpc.make(WS_METHODS.changeReviewGenerate, {
-  payload: ChangeReviewGenerateInput,
-  error: ChangeReviewRpcError,
-});
-
 const WsChangeReviewUpdateProgressRpc = Rpc.make(WS_METHODS.changeReviewUpdateProgress, {
   payload: ChangeReviewProgressInput,
   error: ChangeReviewRpcError,
@@ -2981,7 +2973,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsChangeReviewSubscribeProjectRpc,
   WsChangeReviewSubscribeSourceRpc,
   WsChangeReviewRefreshRpc,
-  WsChangeReviewGenerateRpc,
   WsChangeReviewUpdateProgressRpc,
   WsChangeReviewApproveRpc,
   WsChangeReviewAddPullRequestRpc,

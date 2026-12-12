@@ -59,7 +59,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   // Barmaja: a change review may run a model on this environment's providers.
-  [WS_METHODS.changeReviewGenerate]: AuthOrchestrationOperateScope,
   [WS_METHODS.changeReviewRefresh]: AuthOrchestrationOperateScope,
   [WS_METHODS.changeReviewUpdateProgress]: AuthOrchestrationOperateScope,
   [WS_METHODS.changeReviewApprove]: AuthOrchestrationOperateScope,

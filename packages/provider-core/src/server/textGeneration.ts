@@ -1,6 +1,5 @@
 import type {
   BranchNamingOptions,
-  ChangeReviewModelOutput,
   ChatAttachment,
   ModelSelection,
   ProjectId,
@@ -122,17 +121,6 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
-/** Barmaja: groups a thread's diff into logical changes; the server writes the prompt. */
-export interface ChangeReviewGenerationInput {
-  cwd: string;
-  prompt: string;
-  modelSelection: ModelSelection;
-  projectId?: ProjectId | null | undefined;
-  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
-}
-
-export type ChangeReviewGenerationResult = ChangeReviewModelOutput;
-
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -157,9 +145,4 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
-
-  /** Barmaja: optional, so providers without it fall back to a review grouped by file. */
-  readonly generateChangeReview?: (
-    input: ChangeReviewGenerationInput,
-  ) => Effect.Effect<ChangeReviewGenerationResult, TextGenerationError>;
 }

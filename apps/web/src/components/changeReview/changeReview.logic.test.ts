@@ -154,7 +154,6 @@ const source: ChangeReviewSource = {
   steps: 2,
   unviewed: 2,
   approved: false,
-  generating: false,
 };
 
 describe("buildChangeRequestMessage", () => {

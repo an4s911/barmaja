@@ -1085,13 +1085,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("change review review changes approve request changes pull request")],
   },
   {
-    id: "change-review-model",
-    title: msg("Change review model"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
-    searchTerms: [msg("change review diff grouping provider model")],
-  },
-  {
     id: "prompt-suggestions",
     title: msg("Suggest next prompt"),
     to: "/settings/threads",

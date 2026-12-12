@@ -233,7 +233,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.changeReviewSubscribeProject]: AuthOrchestrationReadScope,
   [WS_METHODS.changeReviewSubscribeSource]: AuthOrchestrationReadScope,
   [WS_METHODS.changeReviewRefresh]: AuthOrchestrationOperateScope,
-  [WS_METHODS.changeReviewGenerate]: AuthOrchestrationOperateScope,
   [WS_METHODS.changeReviewUpdateProgress]: AuthOrchestrationOperateScope,
   [WS_METHODS.changeReviewApprove]: AuthOrchestrationOperateScope,
   [WS_METHODS.changeReviewAddPullRequest]: AuthOrchestrationOperateScope,

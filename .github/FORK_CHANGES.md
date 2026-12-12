@@ -24,9 +24,9 @@ A **Terminal: Toggle Maximized** keybinding command (Settings → Keybindings, u
 
 Review a project's changes one logical change at a time instead of file by file. It is off by default: turn on **Change review** in Settings → Threads. Then open it from the right panel's **+** menu (**Change review**) or **Open change review** in the command palette.
 
-The panel lists everything in the project waiting for review: changes not pushed yet, each worktree and branch not merged into main, and pull requests you added. Each row shows its size, whether its review was saved by an agent or generated, and how many steps you have not viewed. An amber dot marks changes that are not committed yet. Approved rows move to **Approved** at the bottom and come back when their code changes; merged branches and closed pull requests drop out. The list updates when a turn ends, or with **Refresh**.
+The panel lists everything in the project waiting for review: changes not pushed yet, each worktree and branch not merged into main, and pull requests you added. Each row shows its size, whether an agent saved its review, and how many steps you have not viewed. An amber dot marks changes that are not committed yet. Approved rows move to **Approved** at the bottom and come back when their code changes; merged branches and closed pull requests drop out. The list updates when a turn ends, or with **Refresh**.
 
-Pick a row to walk its changes. Each change has a plain explanation, before and after notes, and the code (collapsed, with line numbers). Visual changes show the agent's **Before** and **After** screenshots side by side, each framed like a browser window with its note underneath. Minor edits are gathered into one **Minor changes** step at the end. Use **Previous** and **Next** (or the arrow keys) to move between changes, or click a step in the progress bar.
+Pick a row to walk its changes. Each change has a plain explanation, before and after notes, and the code (collapsed, with line numbers). Visual changes show the agent's **Before** and **After** screenshots side by side, framed like a browser window, with the changed area marked in red (dashed on Before, solid on After). **Close-up** zooms in on that area. When the agent captured the site's light and dark themes, a switch shows either. A visual change keeps its code behind **View code**. Minor edits are gathered into one **Minor changes** step at the end. Use **Previous** and **Next** (or the arrow keys) to move between changes, or click a step in the progress bar.
 
 Agents write the review as they work: after each turn that changed files, the agent saves that turn's changes with the `t3_change_review_save` tool, and they join the review of the branch or worktree it works in. A change the agent revises keeps its place, gets an **Updated** tag, and counts as not viewed again.
 
@@ -36,10 +36,11 @@ To review a pull request, click **Add to change review** in its header, or the c
 
 Good to know:
 
-- When no agent saved a review, **Generate review** asks the **Change review model** (Settings → Threads; off by default, so your text generation model is used) to group the diff. It runs in the background, and nothing is generated until you click it. It can cost money with a paid provider. Generated reviews have no screenshots.
-- When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Regenerate** (in the review's header or on the outdated notice) replaces the whole review with a newly generated one, which has no screenshots. Saved changes whose code is gone are hidden.
+- When no agent saved a review, **Generate review** sends a short message to the thread you have open, asking its agent to write the review with the change-review tools. Agents can read any source's review with `t3_change_review_read` and save to it with `t3_change_review_save`.
+- When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Update review** asks the open thread's agent to bring it up to date. Saved changes whose code is gone are hidden.
+- Agents keep review text short: titles up to 60 characters, other text up to 140.
 - Reviews, your progress and approvals are stored per project on the server, so they show on every device.
-- While change review is off, agents do not see the `t3_change_review_save` tool.
+- While change review is off, agents do not see the change-review tools.
 - Web and desktop only.
 
 ### Upstream sync warning on the update button

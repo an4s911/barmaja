@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fallbackChanges, normalizeModelChanges, parseReviewDiff } from "./changeReviewDiff.ts";
+import { parseReviewDiff } from "./changeReviewDiff.ts";
 
 const patch = [
   "diff --git a/src/price.ts b/src/price.ts",
@@ -96,105 +96,5 @@ describe("parseReviewDiff", () => {
     expect(files[0]?.hunks[0]?.lines).toBe(
       " export function priceFor(plan) {\n-  return plan.monthly\n+  return plan.monthly * 10\n }",
     );
-  });
-});
-
-describe("normalizeModelChanges", () => {
-  const { files } = parseReviewDiff({ diff: patch });
-
-  it("keeps the model's grouping and shows every hunk it skipped", () => {
-    const changes = normalizeModelChanges(
-      {
-        title: "Yearly prices",
-        changes: [
-          {
-            kind: "minor",
-            secondaryKind: null,
-            title: "Tidied a constant",
-            why: "",
-            details: [],
-            parts: [{ title: "", before: "", after: "", example: null, hunks: ["h2"] }],
-          },
-          {
-            kind: "logic",
-            secondaryKind: "logic",
-            title: "Added yearly prices",
-            why: "So customers can pay yearly.",
-            details: [" Monthly prices are unchanged. ", ""],
-            parts: [
-              {
-                title: "Every plan has a yearly price",
-                before: "One monthly price.",
-                after: "A yearly price too.",
-                example: "Team: $240 a year",
-                hunks: ["[h1]", "h2", "h99"],
-              },
-            ],
-          },
-          {
-            kind: "visual",
-            secondaryKind: null,
-            title: "Nothing real",
-            why: "",
-            details: [],
-            parts: [{ title: "Ghost", before: "", after: "", example: null, hunks: ["h42"] }],
-          },
-        ],
-      },
-      files,
-    );
-    expect(
-      changes.map((change) => ({
-        kind: change.kind,
-        secondaryKind: change.secondaryKind,
-        title: change.title,
-        details: change.details,
-        hunks: change.parts.flatMap((part) => part.hunkIds),
-      })),
-    ).toEqual([
-      {
-        kind: "logic",
-        secondaryKind: undefined,
-        title: "Added yearly prices",
-        details: ["Monthly prices are unchanged."],
-        hunks: ["h1"],
-      },
-      {
-        kind: "visual",
-        secondaryKind: "logic",
-        title: "Added Pricing.tsx",
-        details: [],
-        hunks: ["h3"],
-      },
-      {
-        kind: "visual",
-        secondaryKind: undefined,
-        title: "Updated logo.png",
-        details: [],
-        hunks: [],
-      },
-      {
-        kind: "minor",
-        secondaryKind: undefined,
-        title: "Tidied a constant",
-        details: [],
-        hunks: ["h2"],
-      },
-    ]);
-  });
-
-  it("returns nothing when no change is usable, so the caller falls back", () => {
-    expect(normalizeModelChanges({ title: "", changes: [] }, files)).toEqual([]);
-  });
-});
-
-describe("fallbackChanges", () => {
-  it("makes one change per file with minor files last", () => {
-    const { files } = parseReviewDiff({ diff: patch });
-    expect(fallbackChanges(files).map((change) => [change.kind, change.title])).toEqual([
-      ["logic", "Updated price.ts"],
-      ["visual", "Added Pricing.tsx"],
-      ["visual", "Updated logo.png"],
-    ]);
   });
 });

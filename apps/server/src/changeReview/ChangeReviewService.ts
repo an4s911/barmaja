@@ -1,13 +1,15 @@
 import {
   type ChangeReview,
   type ChangeReviewApproveInput,
+  type ChangeReviewBox,
   ChangeReviewError,
   type ChangeReviewFile,
-  type ChangeReviewGenerateInput,
   type ChangeReviewProgressInput,
   type ChangeReviewProjectState,
   type ChangeReviewPullRequestInput,
   type ChangeReviewPullRequestRef,
+  type ChangeReviewReadInput,
+  type ChangeReviewReadResult,
   type ChangeReviewSaveInput,
   type ChangeReviewSaveResult,
   type ChangeReviewSource,
@@ -19,8 +21,6 @@ import {
   changeReviewPullRequestKey,
   changeReviewStepKeys,
 } from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveChangeReviewModelSelection } from "@t3tools/shared/serverSettings";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -36,25 +36,17 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
   applyAgentSave,
   materializeAgentReview,
+  overLimitFields,
   type ResolvedAgentChange,
   type SavedAgentPart,
   type SavedAgentReview,
 } from "./agentReview.ts";
-import {
-  buildChangeReviewPrompt,
-  fallbackChanges,
-  normalizeModelChanges,
-  parseReviewDiff,
-  reviewDiffMaterial,
-} from "./changeReviewDiff.ts";
+import { parseReviewDiff, reviewDiffMaterial } from "./changeReviewDiff.ts";
 import {
   branchSourceKey,
   type GitSourceDiff,
@@ -66,6 +58,8 @@ import { ChangeReviewTurnEvents } from "./ChangeReviewTurnEvents.ts";
 
 const MAX_PULL_REQUEST_DIFF_PAGES = 10;
 const MAX_PROGRESS_ENTRIES = 10;
+// Bounds the uncovered diff an agent reads in one call; it can read the files for the rest.
+const MAX_READ_HUNK_CHARS = 60_000;
 
 /** A source as last read, with its diff once it is known; a PR's diff loads when it is opened. */
 interface SourceEntry {
@@ -107,8 +101,6 @@ export class ChangeReviewService extends Context.Service<
       input: ChangeReviewSourceInput,
     ) => Stream.Stream<ChangeReviewSourceState, ChangeReviewError>;
     readonly refresh: (input: { readonly projectId: ProjectId }) => Effect.Effect<void>;
-    /** Starts writing a review with the change review model and returns before it finishes. */
-    readonly generate: (input: ChangeReviewGenerateInput) => Effect.Effect<void, ChangeReviewError>;
     readonly updateProgress: (
       input: ChangeReviewProgressInput,
     ) => Effect.Effect<void, ChangeReviewError>;
@@ -119,11 +111,16 @@ export class ChangeReviewService extends Context.Service<
     readonly removePullRequest: (
       input: ChangeReviewPullRequestInput,
     ) => Effect.Effect<void, ChangeReviewError>;
-    /** A thread's agent adds or replaces changes in the review of the branch it works on. */
+    /** A thread's agent adds or replaces changes in its own source's review, or a named one's. */
     readonly save: (input: {
       readonly threadId: ThreadId;
       readonly review: ChangeReviewSaveInput;
     }) => Effect.Effect<ChangeReviewSaveResult, ChangeReviewError>;
+    /** A source's saved review and the edits it does not describe, for an agent to extend. */
+    readonly read: (input: {
+      readonly threadId: ThreadId;
+      readonly input: ChangeReviewReadInput;
+    }) => Effect.Effect<ChangeReviewReadResult, ChangeReviewError>;
   }
 >()("t3/changeReview/ChangeReviewService") {}
 
@@ -135,9 +132,6 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const pullRequests = yield* PullRequestService.PullRequestService;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const textGeneration = yield* TextGeneration.TextGeneration;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
@@ -153,9 +147,6 @@ const make = Effect.gen(function* () {
   const caches = new Map<ProjectId, ProjectCache>();
   const watchers = new Map<ProjectId, number>();
   const recomputes = new Map<ProjectId, { dirty: boolean }>();
-  const generating = new Set<string>();
-  const generationErrors = new Map<string, string>();
-  const generatingKey = (projectId: ProjectId, sourceKey: string) => `${projectId}\0${sourceKey}`;
 
   const readStored = (projectId: ProjectId) =>
     ChangeReviewStore.readStored(storeDir, projectId).pipe(Effect.provideContext(storeContext));
@@ -462,10 +453,16 @@ const make = Effect.gen(function* () {
       steps: steps.length,
       unviewed: steps.filter((key) => !progress.viewed.includes(key)).length,
       approved: own.approvedDiffHash === entry.diffHash,
-      generating: generating.has(generatingKey(projectId, entry.key)),
       ...(review.outdated ? { outdated: true } : {}),
     };
-    return { review, progress, source };
+    // Hunk ids of a model-written review belong to the diff it read, so all of a newer diff is new.
+    const uncovered =
+      review.source === "agent" && shownAgent !== null
+        ? shownAgent.uncovered
+        : review.source === "none" || review.outdated
+          ? files
+          : [];
+    return { review, progress, source, uncovered };
   };
 
   const currentProjectState = Effect.fn("ChangeReviewService.currentProjectState")(function* (
@@ -487,8 +484,6 @@ const make = Effect.gen(function* () {
   ) {
     const cache = yield* ensureCache(projectId);
     const entry = cache.entries.find((candidate) => candidate.key === sourceKey);
-    const error = generationErrors.get(generatingKey(projectId, sourceKey));
-    const busy = generating.has(generatingKey(projectId, sourceKey));
     if (entry === undefined) {
       return {
         projectId,
@@ -496,7 +491,6 @@ const make = Effect.gen(function* () {
         source: null,
         review: null,
         progress: EMPTY_CHANGE_REVIEW_PROGRESS,
-        generating: busy,
       } satisfies ChangeReviewSourceState;
     }
     const loadError = yield* loadPullRequestFiles(projectId, entry).pipe(
@@ -504,15 +498,13 @@ const make = Effect.gen(function* () {
       Effect.catch((cause) => Effect.succeed(cause.message)),
     );
     const derived = deriveReview(projectId, entry, yield* readStored(projectId));
-    const message = loadError ?? error;
     return {
       projectId,
       sourceKey,
       source: derived.source,
       review: entry.files === null ? null : derived.review,
       progress: derived.progress,
-      generating: busy,
-      ...(message === undefined ? {} : { error: message }),
+      ...(loadError === undefined ? {} : { error: loadError }),
     } satisfies ChangeReviewSourceState;
   });
 
@@ -558,101 +550,6 @@ const make = Effect.gen(function* () {
 
   const refresh: ChangeReviewService["Service"]["refresh"] = ({ projectId }) =>
     invalidate(projectId);
-
-  /** Writes a review with the change review model; a failure keeps a review grouped by file. */
-  const writeReview = Effect.fn("ChangeReviewService.writeReview")(function* (
-    projectId: ProjectId,
-    entry: SourceEntry,
-    files: ReadonlyArray<ChangeReviewFile>,
-  ) {
-    const generatedAt = DateTime.formatIso(yield* DateTime.now);
-    const base = {
-      projectId,
-      sourceKey: entry.key,
-      diffHash: entry.diffHash,
-      generatedAt,
-      title: entry.name,
-      files,
-      ...(entry.truncated ? { truncated: true } : {}),
-    };
-    const fallback = (reason: string): ChangeReview => ({
-      ...base,
-      source: "fallback",
-      fallbackReason: reason,
-      changes: fallbackChanges(files),
-    });
-    const settings = yield* serverSettings.getSettings.pipe(Effect.option);
-    if (Option.isNone(settings)) return fallback("Settings could not be read.");
-    const generateChangeReview = textGeneration.generateChangeReview;
-    if (generateChangeReview === undefined) {
-      return fallback("This server cannot group changes for a review.");
-    }
-    const projectSettings = resolveProjectSettings(settings.value, projectId).settings;
-    return yield* generateChangeReview({
-      cwd: entry.cwd,
-      prompt: buildChangeReviewPrompt({ files, threadTitle: entry.name, request: "" }),
-      modelSelection: resolveChangeReviewModelSelection(
-        projectSettings,
-        yield* providerRegistry.getProviders,
-      ),
-      projectId,
-      responseTimeout: "4 minutes",
-    }).pipe(
-      Effect.map((output): ChangeReview => {
-        const changes = normalizeModelChanges(output, files);
-        if (changes.length === 0) return fallback("The model returned no usable changes.");
-        const title = output.title.trim();
-        return { ...base, ...(title.length > 0 ? { title } : {}), source: "model", changes };
-      }),
-      Effect.catchTags({
-        TextGenerationError: (error) =>
-          Effect.logWarning("Change review generation failed", {
-            projectId,
-            operation: error.operation,
-          }).pipe(Effect.as(fallback(error.detail))),
-      }),
-    );
-  });
-
-  const generate: ChangeReviewService["Service"]["generate"] = Effect.fn(
-    "ChangeReviewService.generate",
-  )(function* ({ projectId, sourceKey, regenerate }) {
-    const key = generatingKey(projectId, sourceKey);
-    if (generating.has(key)) return;
-    const cache = yield* ensureCache(projectId);
-    const entry = cache.entries.find((candidate) => candidate.key === sourceKey);
-    if (entry === undefined) return yield* failure("These changes are no longer in the project.");
-    if (!regenerate) {
-      const own = storedSource(yield* readStored(projectId), sourceKey);
-      if (own.generated?.diffHash === entry.diffHash) return;
-    }
-    generating.add(key);
-    generationErrors.delete(key);
-    yield* PubSub.publish(changes, projectId);
-    yield* Effect.gen(function* () {
-      yield* loadPullRequestFiles(projectId, entry);
-      const review = yield* writeReview(projectId, entry, entry.files ?? []);
-      yield* updateStored(projectId, (stored) =>
-        Effect.succeed(
-          withSource(stored, sourceKey, (source) => ({ ...source, generated: review })),
-        ),
-      );
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Change review generation failed", { projectId, sourceKey, cause }).pipe(
-          Effect.andThen(
-            Effect.sync(() => generationErrors.set(key, "The review could not be written.")),
-          ),
-        ),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => generating.delete(key)).pipe(
-          Effect.andThen(PubSub.publish(changes, projectId)),
-        ),
-      ),
-      Effect.forkIn(scope),
-    );
-  });
 
   const updateProgress: ChangeReviewService["Service"]["updateProgress"] = Effect.fn(
     "ChangeReviewService.updateProgress",
@@ -720,56 +617,105 @@ const make = Effect.gen(function* () {
   const copyScreenshot = (input: Parameters<typeof ChangeReviewStore.copyScreenshot>[0]) =>
     ChangeReviewStore.copyScreenshot(input).pipe(Effect.provideContext(storeContext));
 
+  /** The thread's own checkout: its worktree when that still exists, else the project folder. */
+  const threadCheckout = Effect.fn("ChangeReviewService.threadCheckout")(function* (
+    threadId: ThreadId,
+  ) {
+    const shell = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError((cause) => failure("This thread could not be found.", cause)));
+    if (shell === null) return yield* failure("This thread could not be found.");
+    const root = yield* projectRoot(shell.projectId);
+    if (root === null) return yield* failure("This thread's project folder could not be found.");
+    const worktreeExists =
+      shell.worktreePath !== null &&
+      (yield* fileSystem.exists(shell.worktreePath).pipe(Effect.orElseSucceed(() => false)));
+    const cwd = worktreeExists && shell.worktreePath !== null ? shell.worktreePath : root;
+    return { projectId: shell.projectId, root, cwd };
+  });
+
+  /** A source the agent named, which must be in the project's list. */
+  const namedEntry = Effect.fn("ChangeReviewService.namedEntry")(function* (
+    projectId: ProjectId,
+    key: string,
+  ) {
+    const cache = yield* ensureCache(projectId);
+    const entry = cache.entries.find((candidate) => candidate.key === key);
+    if (entry !== undefined) return entry;
+    const known = cache.entries.map((candidate) => candidate.key).join(", ");
+    return yield* failure(
+      `This project's change review has no source "${key}".${known ? ` Its sources: ${known}.` : ""}`,
+    );
+  });
+
   const save: ChangeReviewService["Service"]["save"] = Effect.fn("ChangeReviewService.save")(
     function* (input) {
       yield* Effect.annotateCurrentSpan({ "change_review.thread_id": input.threadId });
-      const shell = yield* threads
-        .getThreadShell(input.threadId)
-        .pipe(Effect.mapError((cause) => failure("This thread could not be found.", cause)));
-      if (shell === null) return yield* failure("This thread could not be found.");
-      const root = yield* projectRoot(shell.projectId);
-      if (root === null) return yield* failure("This thread's project folder could not be found.");
-      const worktreeExists =
-        shell.worktreePath !== null &&
-        (yield* fileSystem.exists(shell.worktreePath).pipe(Effect.orElseSucceed(() => false)));
-      const cwd = worktreeExists && shell.worktreePath !== null ? shell.worktreePath : root;
-      const sourceKey = yield* sourceKeyForCheckout(git, root, cwd);
+      const over = overLimitFields(input.review);
+      if (over.length > 0) {
+        return yield* failure(
+          `Nothing was saved. Shorten these and save again: ${over.join("; ")}.`,
+        );
+      }
+      const checkout = yield* threadCheckout(input.threadId);
+      const projectId = checkout.projectId;
+      const target =
+        input.review.source === undefined
+          ? null
+          : yield* namedEntry(projectId, input.review.source);
+      const sourceKey =
+        target?.key ?? (yield* sourceKeyForCheckout(git, checkout.root, checkout.cwd));
+      // Files are named from the saved source's checkout; screenshots from where the agent works.
+      const filesRoot = target?.cwd ?? checkout.cwd;
 
+      const shot = (file: string | undefined, alt: string, box: ChangeReviewBox | undefined) =>
+        file === undefined
+          ? Effect.undefined
+          : copyScreenshot({
+              attachmentsDir: config.attachmentsDir,
+              threadId: input.threadId,
+              cwd: checkout.cwd,
+              file,
+              alt,
+              box,
+            });
       const resolved: Array<ResolvedAgentChange> = [];
       for (const change of input.review.changes) {
         const parts: Array<SavedAgentPart> = [];
         for (const part of change.parts) {
-          const beforeImage =
-            part.beforeScreenshot === undefined
-              ? undefined
-              : yield* copyScreenshot({
-                  attachmentsDir: config.attachmentsDir,
-                  threadId: input.threadId,
-                  cwd,
-                  file: part.beforeScreenshot,
-                  alt: `Before: ${part.title}`,
-                });
-          const afterImage =
-            part.afterScreenshot === undefined
-              ? undefined
-              : yield* copyScreenshot({
-                  attachmentsDir: config.attachmentsDir,
-                  threadId: input.threadId,
-                  cwd,
-                  file: part.afterScreenshot,
-                  alt: `After: ${part.title}`,
-                });
+          const title = part.title.trim();
+          const beforeImage = yield* shot(
+            part.beforeScreenshot,
+            `Before: ${title}`,
+            part.beforeBox,
+          );
+          const afterImage = yield* shot(part.afterScreenshot, `After: ${title}`, part.afterBox);
+          const beforeImageDark = yield* shot(
+            part.beforeScreenshotDark,
+            `Before, dark theme: ${title}`,
+            part.beforeBox,
+          );
+          const afterImageDark = yield* shot(
+            part.afterScreenshotDark,
+            `After, dark theme: ${title}`,
+            part.afterBox,
+          );
           parts.push({
-            title: part.title.trim(),
+            title,
             before: part.before.trim(),
             after: part.after.trim(),
             ...(part.example?.trim() ? { example: part.example.trim() } : {}),
             files: part.files.map((file) => ({
               ...file,
-              path: path.isAbsolute(file.path) ? path.relative(cwd, file.path) : file.path,
+              path: path.isAbsolute(file.path) ? path.relative(filesRoot, file.path) : file.path,
             })),
             ...(beforeImage === undefined ? {} : { beforeImage }),
             ...(afterImage === undefined ? {} : { afterImage }),
+            ...(beforeImageDark === undefined ? {} : { beforeImageDark }),
+            ...(afterImageDark === undefined ? {} : { afterImageDark }),
+            ...(part.page?.trim() ? { page: part.page.trim() } : {}),
+            ...(part.label?.trim() ? { label: part.label.trim() } : {}),
+            ...(part.change === undefined ? {} : { change: part.change }),
           });
         }
         resolved.push({ ...change, parts });
@@ -777,7 +723,7 @@ const make = Effect.gen(function* () {
       const now = DateTime.formatIso(yield* DateTime.now);
       const saved = yield* storeLock.withPermits(1)(
         Effect.gen(function* () {
-          const stored = yield* readStored(shell.projectId);
+          const stored = yield* readStored(projectId);
           const outcome = applyAgentSave(
             storedSource(stored, sourceKey).agent,
             { title: input.review.title, changes: resolved },
@@ -786,14 +732,96 @@ const make = Effect.gen(function* () {
           if (!outcome.ok) return yield* failure(outcome.message);
           yield* ChangeReviewStore.writeStored(
             storeDir,
-            shell.projectId,
+            projectId,
             withSource(stored, sourceKey, (source) => ({ ...source, agent: outcome.review })),
           ).pipe(Effect.provideContext(storeContext));
-          return { changes: outcome.results, totalChanges: outcome.review.changes.length };
+          return {
+            source: sourceKey,
+            changes: outcome.results,
+            totalChanges: outcome.review.changes.length,
+          };
         }),
       );
-      if (caches.has(shell.projectId)) yield* invalidate(shell.projectId);
+      if (caches.has(projectId)) yield* invalidate(projectId);
       return saved;
+    },
+  );
+
+  const read: ChangeReviewService["Service"]["read"] = Effect.fn("ChangeReviewService.read")(
+    function* ({ threadId, input }) {
+      const checkout = yield* threadCheckout(threadId);
+      const projectId = checkout.projectId;
+      const cache = yield* ensureCache(projectId);
+      const key = input.source ?? (yield* sourceKeyForCheckout(git, checkout.root, checkout.cwd));
+      const entry =
+        input.source === undefined
+          ? cache.entries.find((candidate) => candidate.key === key)
+          : yield* namedEntry(projectId, input.source);
+      const stored = yield* readStored(projectId);
+      // The agent's own checkout has no changes left to review.
+      if (entry === undefined) {
+        return {
+          source: { key, kind: "branch", name: key },
+          title: storedSource(stored, key).agent?.title ?? null,
+          changes: [],
+          uncovered: [],
+          truncated: false,
+          otherSources: cache.entries.map((candidate) => candidate.key),
+        } satisfies ChangeReviewReadResult;
+      }
+      yield* loadPullRequestFiles(projectId, entry);
+      const derived = deriveReview(projectId, entry, stored);
+      let budget = MAX_READ_HUNK_CHARS;
+      let truncated = entry.truncated;
+      const uncovered = derived.uncovered.flatMap((file) => {
+        const hunks: Array<string> = [];
+        for (const hunk of file.hunks) {
+          const text = `${hunk.header}\n${hunk.lines}`;
+          if (text.length > budget) {
+            truncated = true;
+            break;
+          }
+          budget -= text.length;
+          hunks.push(text);
+        }
+        return [{ path: file.path, status: file.status, hunks }];
+      });
+      const files = new Map(
+        entry.files?.flatMap((file) => file.hunks.map((hunk) => [hunk.id, file.path] as const)) ??
+          [],
+      );
+      return {
+        source: {
+          key: entry.key,
+          kind: entry.kind,
+          name: entry.name,
+          ...(entry.branch === undefined ? {} : { branch: entry.branch }),
+          ...(entry.worktreePath === undefined ? {} : { worktreePath: entry.worktreePath }),
+          ...(entry.pullRequest === undefined ? {} : { pullRequestUrl: entry.pullRequest.url }),
+        },
+        title: derived.review.source === "none" ? null : derived.review.title,
+        // Agent changes have `a` ids; the `c` ones are the by-file extras `uncovered` already holds.
+        changes: derived.review.changes
+          .filter((change) => derived.review.source !== "agent" || change.id.startsWith("a"))
+          .map((change) => ({
+            id: change.id,
+            kind: change.kind,
+            title: change.title,
+            why: change.why,
+            parts: change.parts.map((part) => ({
+              title: part.title,
+              before: part.before,
+              after: part.after,
+              files: [...new Set(part.hunkIds.flatMap((id) => files.get(id) ?? []))],
+              screenshots: part.beforeImage !== undefined || part.afterImage !== undefined,
+            })),
+          })),
+        uncovered,
+        truncated,
+        otherSources: cache.entries
+          .map((candidate) => candidate.key)
+          .filter((candidate) => candidate !== entry.key),
+      } satisfies ChangeReviewReadResult;
     },
   );
 
@@ -801,12 +829,12 @@ const make = Effect.gen(function* () {
     projectState,
     sourceState,
     refresh,
-    generate,
     updateProgress,
     approve,
     addPullRequest,
     removePullRequest,
     save,
+    read,
   });
 });
 

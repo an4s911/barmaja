@@ -47,8 +47,7 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
-  | "generateTranscriptionPostProcessing"
-  | "generateChangeReview";
+  | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -216,22 +215,6 @@ export const make = Effect.gen(function* () {
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
-      );
-    }),
-    generateChangeReview: Effect.fn("TextGeneration.generateChangeReview")(function (input) {
-      return generate(
-        "generateChangeReview",
-        input.modelSelection,
-        input.projectId,
-        (service, modelSelection) =>
-          service.generateChangeReview === undefined
-            ? Effect.fail(
-                new TextGenerationError({
-                  operation: "generateChangeReview",
-                  detail: "This provider cannot group changes for a review.",
-                }),
-              )
-            : service.generateChangeReview({ ...input, modelSelection }),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

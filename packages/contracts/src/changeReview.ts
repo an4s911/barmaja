@@ -34,12 +34,29 @@ export const ChangeReviewFile = Schema.Struct({
 });
 export type ChangeReviewFile = typeof ChangeReviewFile.Type;
 
+/** An area of a screenshot, in its pixels. */
+export const ChangeReviewBox = Schema.Struct({
+  x: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  y: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  width: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  height: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type ChangeReviewBox = typeof ChangeReviewBox.Type;
+
 /** A screenshot an agent saved with its review, kept in the thread's attachments. */
 export const ChangeReviewImage = Schema.Struct({
   attachmentId: TrimmedNonEmptyString,
   alt: Schema.String,
+  /** Pixel size, read when it was saved, so the marker and close-up can be laid out at once. */
+  width: Schema.optionalKey(PositiveInt),
+  height: Schema.optionalKey(PositiveInt),
+  /** The changed area the review marks and zooms into. */
+  box: Schema.optionalKey(ChangeReviewBox),
 });
 export type ChangeReviewImage = typeof ChangeReviewImage.Type;
+
+export const ChangeReviewScreenChange = Schema.Literals(["added", "changed", "removed"]);
+export type ChangeReviewScreenChange = typeof ChangeReviewScreenChange.Type;
 
 export const ChangeReviewPart = Schema.Struct({
   title: TrimmedNonEmptyString,
@@ -49,6 +66,14 @@ export const ChangeReviewPart = Schema.Struct({
   hunkIds: Schema.Array(TrimmedNonEmptyString),
   beforeImage: Schema.optionalKey(ChangeReviewImage),
   afterImage: Schema.optionalKey(ChangeReviewImage),
+  /** The same screenshots in the project's dark theme, when it has one. */
+  beforeImageDark: Schema.optionalKey(ChangeReviewImage),
+  afterImageDark: Schema.optionalKey(ChangeReviewImage),
+  /** The page shown in the screenshots' browser bar, like /pricing. */
+  page: Schema.optionalKey(Schema.String),
+  /** What changed on screen, like "3 cards". */
+  label: Schema.optionalKey(Schema.String),
+  change: Schema.optionalKey(ChangeReviewScreenChange),
 });
 export type ChangeReviewPart = typeof ChangeReviewPart.Type;
 
@@ -123,7 +148,6 @@ export const ChangeReviewSource = Schema.Struct({
   steps: NonNegativeInt,
   unviewed: NonNegativeInt,
   approved: Schema.Boolean,
-  generating: Schema.Boolean,
   outdated: Schema.optionalKey(Schema.Boolean),
 });
 export type ChangeReviewSource = typeof ChangeReviewSource.Type;
@@ -167,7 +191,6 @@ export const ChangeReviewSourceState = Schema.Struct({
   source: Schema.NullOr(ChangeReviewSource),
   review: Schema.NullOr(ChangeReview),
   progress: ChangeReviewProgress,
-  generating: Schema.Boolean,
   error: Schema.optionalKey(Schema.String),
 });
 export type ChangeReviewSourceState = typeof ChangeReviewSourceState.Type;
@@ -180,13 +203,6 @@ export const ChangeReviewSourceInput = Schema.Struct({
   sourceKey: TrimmedNonEmptyString,
 });
 export type ChangeReviewSourceInput = typeof ChangeReviewSourceInput.Type;
-
-export const ChangeReviewGenerateInput = Schema.Struct({
-  ...ChangeReviewSourceInput.fields,
-  /** Replace a review already generated or saved for this diff. */
-  regenerate: Schema.Boolean,
-});
-export type ChangeReviewGenerateInput = typeof ChangeReviewGenerateInput.Type;
 
 export const ChangeReviewProgressInput = Schema.Struct({
   ...ChangeReviewSourceInput.fields,
@@ -242,31 +258,22 @@ export class ChangeReviewError extends Schema.TaggedError<ChangeReviewError>()(
   },
 ) {}
 
-/** What the model returns; the server validates it against the diff before building a review. */
-export const ChangeReviewModelOutput = Schema.Struct({
-  title: Schema.String,
-  changes: Schema.Array(
-    Schema.Struct({
-      kind: ChangeReviewKind,
-      secondaryKind: Schema.NullOr(Schema.Literals(["logic", "visual"])),
-      title: Schema.String,
-      why: Schema.String,
-      details: Schema.Array(Schema.String),
-      parts: Schema.Array(
-        Schema.Struct({
-          title: Schema.String,
-          before: Schema.String,
-          after: Schema.String,
-          example: Schema.NullOr(Schema.String),
-          hunks: Schema.Array(Schema.String),
-        }),
-      ),
-    }),
-  ),
-});
-export type ChangeReviewModelOutput = typeof ChangeReviewModelOutput.Type;
-
+/**
+ * Hard caps well above the limits the save tool asks for (CHANGE_REVIEW_TEXT_LIMITS); the server
+ * checks those itself so it can ask the agent to shorten named fields.
+ */
 const AgentText = (max: number) => Schema.String.check(Schema.isMaxLength(max));
+
+/** Barmaja: what a reviewer reads at a glance; the save tool asks for these and rejects longer. */
+export const CHANGE_REVIEW_TEXT_LIMITS = {
+  title: 60,
+  why: 140,
+  before: 140,
+  after: 140,
+  example: 100,
+  detail: 140,
+  label: 30,
+} as const;
 
 /** One file a sub-change touched, with the new-file lines it changed when known. */
 export const ChangeReviewAgentFile = Schema.Struct({
@@ -279,14 +286,23 @@ export const ChangeReviewAgentFile = Schema.Struct({
 });
 export type ChangeReviewAgentFile = typeof ChangeReviewAgentFile.Type;
 
+const AgentScreenshot = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
+
 export const ChangeReviewAgentPart = Schema.Struct({
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
   before: AgentText(2000),
   after: AgentText(2000),
   example: Schema.optional(AgentText(2000)),
   files: Schema.Array(ChangeReviewAgentFile).check(Schema.isMaxLength(50)),
-  beforeScreenshot: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
-  afterScreenshot: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
+  page: Schema.optional(AgentText(400)),
+  label: Schema.optional(AgentText(400)),
+  change: Schema.optional(ChangeReviewScreenChange),
+  beforeScreenshot: Schema.optional(AgentScreenshot),
+  afterScreenshot: Schema.optional(AgentScreenshot),
+  beforeScreenshotDark: Schema.optional(AgentScreenshot),
+  afterScreenshotDark: Schema.optional(AgentScreenshot),
+  beforeBox: Schema.optional(ChangeReviewBox),
+  afterBox: Schema.optional(ChangeReviewBox),
 });
 export type ChangeReviewAgentPart = typeof ChangeReviewAgentPart.Type;
 
@@ -294,16 +310,19 @@ export const ChangeReviewAgentChange = Schema.Struct({
   id: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
   kind: ChangeReviewKind,
   secondaryKind: Schema.optional(Schema.Literals(["logic", "visual"])),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  why: AgentText(1000),
-  details: Schema.optional(Schema.Array(AgentText(500)).check(Schema.isMaxLength(5))),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  why: AgentText(2000),
+  details: Schema.optional(Schema.Array(AgentText(1000)).check(Schema.isMaxLength(5))),
   parts: Schema.Array(ChangeReviewAgentPart).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
 });
 export type ChangeReviewAgentChange = typeof ChangeReviewAgentChange.Type;
 
-/** What the thread's agent saves after a turn: new changes, or replacements by `id`. */
+const AgentSourceKey = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+
+/** What an agent saves: new changes, or replacements by `id`, to its own source or a named one. */
 export const ChangeReviewSaveInput = Schema.Struct({
-  title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
+  source: Schema.optional(AgentSourceKey),
+  title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(400))),
   changes: Schema.Array(ChangeReviewAgentChange).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(20),
@@ -312,6 +331,7 @@ export const ChangeReviewSaveInput = Schema.Struct({
 export type ChangeReviewSaveInput = typeof ChangeReviewSaveInput.Type;
 
 export const ChangeReviewSaveResult = Schema.Struct({
+  source: TrimmedNonEmptyString,
   changes: Schema.Array(
     Schema.Struct({
       id: TrimmedNonEmptyString,
@@ -322,3 +342,50 @@ export const ChangeReviewSaveResult = Schema.Struct({
   totalChanges: NonNegativeInt,
 });
 export type ChangeReviewSaveResult = typeof ChangeReviewSaveResult.Type;
+
+export const ChangeReviewReadInput = Schema.Struct({
+  source: Schema.optional(AgentSourceKey),
+});
+export type ChangeReviewReadInput = typeof ChangeReviewReadInput.Type;
+
+/** One source's saved review and the edits it does not describe yet, for an agent to extend. */
+export const ChangeReviewReadResult = Schema.Struct({
+  source: Schema.Struct({
+    key: TrimmedNonEmptyString,
+    kind: ChangeReviewSourceKind,
+    name: TrimmedNonEmptyString,
+    branch: Schema.optionalKey(Schema.String),
+    worktreePath: Schema.optionalKey(Schema.String),
+    pullRequestUrl: Schema.optionalKey(Schema.String),
+  }),
+  title: Schema.NullOr(Schema.String),
+  changes: Schema.Array(
+    Schema.Struct({
+      id: TrimmedNonEmptyString,
+      kind: ChangeReviewKind,
+      title: Schema.String,
+      why: Schema.String,
+      parts: Schema.Array(
+        Schema.Struct({
+          title: Schema.String,
+          before: Schema.String,
+          after: Schema.String,
+          files: Schema.Array(Schema.String),
+          screenshots: Schema.Boolean,
+        }),
+      ),
+    }),
+  ),
+  /** Edits no saved change describes, as diff hunks. */
+  uncovered: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      status: Schema.String,
+      hunks: Schema.Array(Schema.String),
+    }),
+  ),
+  truncated: Schema.Boolean,
+  /** The project's other sources, by key. */
+  otherSources: Schema.Array(Schema.String),
+});
+export type ChangeReviewReadResult = typeof ChangeReviewReadResult.Type;

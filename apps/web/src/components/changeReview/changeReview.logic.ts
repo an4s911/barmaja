@@ -299,3 +299,18 @@ export function buildChangeRequestMessage(
   );
   return lines.join("\n");
 }
+
+/**
+ * What "Generate review" (no review yet) and "Update review" (code changed since it was saved)
+ * send to the open thread's agent. English for the same reason as the change request.
+ */
+export function buildReviewRequestMessage(source: ChangeReviewSource, kind: "write" | "update") {
+  const name = `«${describeSource(source)}» (source \`${source.key}\`)`;
+  const read = `t3_change_review_read (source: "${source.key}")`;
+  const save = `t3_change_review_save (source: "${source.key}")`;
+  return kind === "write"
+    ? // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
+      `Please write the change review for ${name}. It has no review yet. Read its changes with ${read}, then save them with ${save}, following that tool's instructions, including screenshots for visual changes.`
+    : // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
+      `The code in ${name} changed since its change review was last saved. Read it with ${read}; it lists the edits no saved change describes. Describe those with ${save}: add them as new changes, or resend an existing change with its id if an edit belongs to it.`;
+}

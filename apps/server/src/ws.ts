@@ -4324,7 +4324,6 @@ export const layerWsRpc = (
         [WS_METHODS.changeReviewSubscribeProject]: (input) => changeReviews.projectState(input),
         [WS_METHODS.changeReviewSubscribeSource]: (input) => changeReviews.sourceState(input),
         [WS_METHODS.changeReviewRefresh]: (input) => changeReviews.refresh(input),
-        [WS_METHODS.changeReviewGenerate]: (input) => changeReviews.generate(input),
         [WS_METHODS.changeReviewUpdateProgress]: (input) => changeReviews.updateProgress(input),
         [WS_METHODS.changeReviewApprove]: (input) => changeReviews.approve(input),
         [WS_METHODS.changeReviewAddPullRequest]: (input) => changeReviews.addPullRequest(input),

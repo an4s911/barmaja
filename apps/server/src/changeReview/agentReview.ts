@@ -6,6 +6,9 @@ import {
   type ChangeReviewHunk,
   ChangeReviewImage,
   ChangeReviewKind,
+  CHANGE_REVIEW_TEXT_LIMITS,
+  type ChangeReviewSaveInput,
+  ChangeReviewScreenChange,
   NonNegativeInt,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -22,6 +25,11 @@ export const SavedAgentPart = Schema.Struct({
   files: Schema.Array(ChangeReviewAgentFile),
   beforeImage: Schema.optionalKey(ChangeReviewImage),
   afterImage: Schema.optionalKey(ChangeReviewImage),
+  beforeImageDark: Schema.optionalKey(ChangeReviewImage),
+  afterImageDark: Schema.optionalKey(ChangeReviewImage),
+  page: Schema.optionalKey(Schema.String),
+  label: Schema.optionalKey(Schema.String),
+  change: Schema.optionalKey(ChangeReviewScreenChange),
 });
 export type SavedAgentPart = typeof SavedAgentPart.Type;
 
@@ -184,7 +192,12 @@ function partHunks(files: ReadonlyArray<ChangeReviewFile>, part: SavedAgentPart)
 export function materializeAgentReview(
   saved: SavedAgentReview,
   files: ReadonlyArray<ChangeReviewFile>,
-): { readonly changes: Array<ChangeReviewChange>; readonly outdated: boolean } | null {
+): {
+  readonly changes: Array<ChangeReviewChange>;
+  readonly outdated: boolean;
+  /** The diff's edits no saved change describes. */
+  readonly uncovered: Array<ChangeReviewFile>;
+} | null {
   const coveredHunks = new Set<string>();
   const coveredPaths = new Set<string>();
   const changes: Array<ChangeReviewChange> = [];
@@ -203,6 +216,11 @@ export function materializeAgentReview(
           hunkIds: [...new Set(ids)],
           ...(part.beforeImage === undefined ? {} : { beforeImage: part.beforeImage }),
           ...(part.afterImage === undefined ? {} : { afterImage: part.afterImage }),
+          ...(part.beforeImageDark === undefined ? {} : { beforeImageDark: part.beforeImageDark }),
+          ...(part.afterImageDark === undefined ? {} : { afterImageDark: part.afterImageDark }),
+          ...(part.page === undefined ? {} : { page: part.page }),
+          ...(part.label === undefined ? {} : { label: part.label }),
+          ...(part.change === undefined ? {} : { change: part.change }),
         },
       ];
     });
@@ -221,12 +239,14 @@ export function materializeAgentReview(
     });
   }
   if (changes.length === 0) return null;
+  const uncoveredFiles: Array<ChangeReviewFile> = [];
   let extra = 0;
   for (const file of files) {
     const left = file.hunks.filter((hunk) => !coveredHunks.has(hunk.id));
     // Hunkless files (binary, rename only) count as covered when a part names their path.
     const uncovered = file.hunks.length > 0 ? left.length > 0 : !coveredPaths.has(file.path);
     if (!uncovered) continue;
+    uncoveredFiles.push({ ...file, hunks: left });
     extra += 1;
     changes.push(
       fileChange(
@@ -236,5 +256,33 @@ export function materializeAgentReview(
       ),
     );
   }
-  return { changes, outdated: extra > 0 };
+  return { changes, outdated: extra > 0, uncovered: uncoveredFiles };
+}
+
+/** Fields over the reviewer's limits, named so the agent can shorten exactly those. */
+export function overLimitFields(input: ChangeReviewSaveInput): Array<string> {
+  const limits = CHANGE_REVIEW_TEXT_LIMITS;
+  const over: Array<string> = [];
+  const check = (field: string, value: string | undefined, max: number) => {
+    const length = value?.trim().length ?? 0;
+    if (length > max) over.push(`${field} (${length} characters, limit ${max})`);
+  };
+  check("title", input.title, limits.title);
+  input.changes.forEach((change, changeIndex) => {
+    const at = `changes[${changeIndex}]`;
+    check(`${at}.title`, change.title, limits.title);
+    check(`${at}.why`, change.why, limits.why);
+    change.details?.forEach((detail, index) =>
+      check(`${at}.details[${index}]`, detail, limits.detail),
+    );
+    change.parts.forEach((part, partIndex) => {
+      const partAt = `${at}.parts[${partIndex}]`;
+      check(`${partAt}.title`, part.title, limits.title);
+      check(`${partAt}.before`, part.before, limits.before);
+      check(`${partAt}.after`, part.after, limits.after);
+      check(`${partAt}.example`, part.example, limits.example);
+      check(`${partAt}.label`, part.label, limits.label);
+    });
+  });
+  return over;
 }
