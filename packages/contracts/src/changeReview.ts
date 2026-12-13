@@ -348,7 +348,10 @@ export type ChangeReviewAgentFile = typeof ChangeReviewAgentFile.Type;
 const AgentScreenshot = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
 
 export const ChangeReviewAgentPart = Schema.Struct({
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
+    description:
+      'What this part changed, said as a change, like "Worktree reviews read their base from git config"; never a topic like "Tests".',
+  }),
   before: AgentText(2000),
   after: AgentText(2000),
   example: Schema.optional(AgentText(2000)),
@@ -371,7 +374,10 @@ export const ChangeReviewAgentChange = Schema.Struct({
   id: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
   kind: ChangeReviewKind,
   secondaryKind: Schema.optional(Schema.Literals(["logic", "visual"])),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
+    description:
+      'What is different now, ≤ 60 characters, like "Branch reviews now compare with the parent branch, not main"; never a heading like "Branch sources".',
+  }),
   why: AgentText(2000),
   details: Schema.optional(Schema.Array(AgentText(1000)).check(Schema.isMaxLength(5))),
   terms: Schema.optional(
