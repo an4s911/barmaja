@@ -45,7 +45,7 @@ export const ChangeReviewToolkit = Toolkit.make(
     failureMode: "return",
     dependencies,
     description:
-      "Read one source of this project's change review: its saved changes (ids, kinds, titles and parts) and the edits no saved change describes yet, as diff hunks. Use it before t3_change_review_save when asked to write or update a review. `source` is the key from the request, such as `main`, `branch:feature-x` or a pull request key; leave it out for the branch or worktree you work in. Long diffs are cut and marked `truncated`; read the files themselves for the rest.",
+      "Check whether the current diff is approved (`approved`) and whether the review needs updating (`outdated`). Approval does not grant permission to push. Read one source of this project's change review: its saved changes (ids, kinds, titles and parts) and the edits no saved change describes yet, as diff hunks. Use it before t3_change_review_save when asked to write or update a review. `source` is the key from the request, such as `main`, `branch:feature-x` or a pull request key; leave it out for the branch or worktree you work in. Long diffs are cut and marked `truncated`; read the files themselves for the rest.",
     parameters: ChangeReviewReadInput,
     success: ChangeReviewReadResult,
   })

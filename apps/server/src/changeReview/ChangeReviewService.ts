@@ -301,17 +301,21 @@ const make = Effect.gen(function* () {
     return { root, entries, computedAt } satisfies ProjectCache;
   });
 
-  const computeAndPublish = (projectId: ProjectId) =>
-    computeLock
-      .withPermits(1)(compute(projectId))
-      .pipe(
+  const refreshSources = (projectId: ProjectId) =>
+    computeLock.withPermits(1)(
+      compute(projectId).pipe(
         Effect.tap((cache) => Effect.sync(() => caches.set(projectId, cache))),
-        Effect.andThen(PubSub.publish(changes, projectId)),
-        Effect.asVoid,
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Change review sources could not be read", { projectId, cause }),
-        ),
-      );
+        Effect.tap(() => PubSub.publish(changes, projectId)),
+      ),
+    );
+
+  const computeAndPublish = (projectId: ProjectId) =>
+    refreshSources(projectId).pipe(
+      Effect.asVoid,
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Change review sources could not be read", { projectId, cause }),
+      ),
+    );
 
   /** Reads the project's sources again in the background; overlapping requests run once more. */
   const invalidate = (projectId: ProjectId): Effect.Effect<void> =>
@@ -705,10 +709,9 @@ const make = Effect.gen(function* () {
 
   /** A source the agent named, which must be in the project's list. */
   const namedEntry = Effect.fn("ChangeReviewService.namedEntry")(function* (
-    projectId: ProjectId,
+    cache: ProjectCache,
     key: string,
   ) {
-    const cache = yield* ensureCache(projectId);
     const entry = cache.entries.find((candidate) => candidate.key === key);
     if (entry !== undefined) return entry;
     const known = cache.entries.map((candidate) => candidate.key).join(", ");
@@ -737,7 +740,7 @@ const make = Effect.gen(function* () {
       const target =
         input.review.source === undefined
           ? null
-          : yield* namedEntry(projectId, input.review.source);
+          : yield* namedEntry(yield* ensureCache(projectId), input.review.source);
       const sourceKey =
         target?.key ?? (yield* sourceKeyForCheckout(git, checkout.root, checkout.cwd));
       // Files are named from the saved source's checkout; screenshots from where the agent works.
@@ -845,16 +848,19 @@ const make = Effect.gen(function* () {
     function* ({ threadId, input }) {
       const checkout = yield* threadCheckout(threadId);
       const projectId = checkout.projectId;
-      const cache = yield* ensureCache(projectId);
+      // A mid-turn edit can invalidate approval before the turn-end cache refresh.
+      const cache = yield* refreshSources(projectId);
       const key = input.source ?? (yield* sourceKeyForCheckout(git, checkout.root, checkout.cwd));
       const entry =
         input.source === undefined
           ? cache.entries.find((candidate) => candidate.key === key)
-          : yield* namedEntry(projectId, input.source);
+          : yield* namedEntry(cache, input.source);
       const stored = yield* readStored(projectId);
       // The agent's own checkout has no changes left to review.
       if (entry === undefined) {
         return {
+          approved: false,
+          outdated: false,
           source: { key, kind: "branch", name: key },
           title: storedSource(stored, key).agent?.title ?? null,
           changes: [],
@@ -885,6 +891,8 @@ const make = Effect.gen(function* () {
           [],
       );
       return {
+        approved: derived.source.approved,
+        outdated: derived.source.outdated ?? false,
         source: {
           key: entry.key,
           kind: entry.kind,

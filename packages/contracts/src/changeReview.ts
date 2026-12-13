@@ -435,6 +435,8 @@ export type ChangeReviewReadInput = typeof ChangeReviewReadInput.Type;
 
 /** One source's saved review and the edits it does not describe yet, for an agent to extend. */
 export const ChangeReviewReadResult = Schema.Struct({
+  approved: Schema.Boolean,
+  outdated: Schema.Boolean,
   source: Schema.Struct({
     key: TrimmedNonEmptyString,
     kind: ChangeReviewSourceKind,

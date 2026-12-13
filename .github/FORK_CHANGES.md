@@ -30,7 +30,7 @@ Pick a row to walk its changes. Each change has a plain explanation; project ter
 
 Agents write the review as they work: after each turn that changed files, the agent saves that turn's changes with the `t3_change_review_save` tool, and they join the review of the branch or worktree it works in. A change the agent revises keeps its place, gets an **Updated** tag, and counts as not viewed again.
 
-On each change you can leave a comment or request a change. **Finish** shows what you left. **Request changes** queues one message to the thread you have open, naming the changes it is about. **Approve** only marks those changes done and sends nothing; **Remove approval** undoes it.
+On each change you can leave a comment or request a change. **Finish** shows what you left. **Request changes** queues one message to the thread you have open, naming the changes it is about. **Approve** only marks those changes done and sends nothing; **Remove approval** undoes it. Agents can use `t3_change_review_read` to check whether the current diff is approved and whether the review is outdated. Approval does not authorize a push.
 
 To review a pull request, click **Add to change review** in its header, or the checklist icon on its row in a thread's linked items. Click **In change review** to take it out again.
 
