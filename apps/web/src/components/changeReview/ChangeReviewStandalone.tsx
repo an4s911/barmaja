@@ -96,6 +96,7 @@ export function ChangeReviewStandalone() {
           environmentId={environmentId}
           projectId={project.id}
           threadRef={null}
+          standalone
         />
       )}
     </main>

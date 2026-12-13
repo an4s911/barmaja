@@ -39,6 +39,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ChangeReviewFlow, UncommittedDot } from "./ChangeReviewFlow";
+import { ChangeReviewPhoneButton } from "./ChangeReviewPhoneButton";
 import { RequestThreadPicker } from "./ChangeReviewRequestTarget";
 import { useChangeReviewPanelStore } from "./changeReviewStore";
 import { useChangeReviewEnabled } from "./useChangeReviewEnabled";
@@ -48,10 +49,12 @@ export function ChangeReviewPanel({
   environmentId,
   projectId,
   threadRef,
+  standalone = false,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
   threadRef: ScopedThreadRef | null;
+  standalone?: boolean;
 }) {
   const gt = useGT();
   const enabled = useChangeReviewEnabled(environmentId);
@@ -78,7 +81,12 @@ export function ChangeReviewPanel({
           onBack={() => select(null)}
         />
       ) : (
-        <SourceList environmentId={environmentId} projectId={projectId} onSelect={select} />
+        <SourceList
+          environmentId={environmentId}
+          projectId={projectId}
+          standalone={standalone}
+          onSelect={select}
+        />
       )}
     </div>
   );
@@ -87,10 +95,12 @@ export function ChangeReviewPanel({
 function SourceList({
   environmentId,
   projectId,
+  standalone,
   onSelect,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
+  standalone: boolean;
   onSelect: (sourceKey: string) => void;
 }) {
   const gt = useGT();
@@ -169,6 +179,7 @@ function SourceList({
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">
           <T>Change review</T>
         </span>
+        {standalone ? null : <ChangeReviewPhoneButton environmentId={environmentId} />}
         {canOperate ? (
           <Tooltip>
             <TooltipTrigger
@@ -188,7 +199,7 @@ function SourceList({
           </Tooltip>
         ) : null}
       </header>
-      {canOperate && state !== null ? (
+      {standalone && canOperate && state !== null ? (
         <div className="flex shrink-0 items-center gap-1 border-b px-3 py-1 text-xs text-muted-foreground">
           <span className="shrink-0">
             <T>Requests go to</T>
