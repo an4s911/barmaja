@@ -36,6 +36,15 @@ export const layer = McpToolAccess.toLayer(ChangeReviewToolkit, {
       return yield* service.save({ threadId, review }).pipe(Effect.mapError(asToolFailure));
     }),
   ),
+  t3_change_review_set_request_thread: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const threadId = yield* callingThread;
+      const service = yield* ChangeReviewService.ChangeReviewService;
+      return yield* service
+        .setRequestThreadFor({ threadId, input })
+        .pipe(Effect.mapError(asToolFailure));
+    }),
+  ),
   t3_change_review_read: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const threadId = yield* callingThread;

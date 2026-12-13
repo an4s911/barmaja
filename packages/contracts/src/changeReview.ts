@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 /** Barmaja: a human review of one source of a project's changes, split into logical changes. */
 
@@ -174,6 +180,8 @@ export const ChangeReviewSource = Schema.Struct({
   steps: NonNegativeInt,
   unviewed: NonNegativeInt,
   approved: Schema.Boolean,
+  /** The thread whose agent last saved this source's review. */
+  savedBy: Schema.optionalKey(ThreadId),
   outdated: Schema.optionalKey(Schema.Boolean),
 });
 export type ChangeReviewSource = typeof ChangeReviewSource.Type;
@@ -182,6 +190,8 @@ export const ChangeReviewProjectState = Schema.Struct({
   projectId: ProjectId,
   computedAt: Schema.String,
   sources: Schema.Array(ChangeReviewSource),
+  /** Where requests go when no thread is open beside the review; null for none. */
+  requestThreadId: Schema.NullOr(ThreadId),
   /** The project's sources could not be read, e.g. it is not a Git repository. */
   error: Schema.optionalKey(Schema.String),
 });
@@ -243,6 +253,13 @@ export const ChangeReviewApproveInput = Schema.Struct({
   approved: Schema.Boolean,
 });
 export type ChangeReviewApproveInput = typeof ChangeReviewApproveInput.Type;
+
+export const ChangeReviewRequestThreadInput = Schema.Struct({
+  projectId: ProjectId,
+  /** Null clears it, so requests go to the thread that saved the review. */
+  threadId: Schema.NullOr(ThreadId),
+});
+export type ChangeReviewRequestThreadInput = typeof ChangeReviewRequestThreadInput.Type;
 
 export const ChangeReviewPullRequestInput = Schema.Struct({
   projectId: ProjectId,
@@ -392,6 +409,24 @@ export const ChangeReviewSaveResult = Schema.Struct({
   totalChanges: NonNegativeInt,
 });
 export type ChangeReviewSaveResult = typeof ChangeReviewSaveResult.Type;
+
+/** An agent sets which thread gets a project's change review requests when none is open. */
+export const ChangeReviewSetRequestThreadToolInput = Schema.Struct({
+  /** The project's id or name; leave it out for the calling thread's project. */
+  project: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The thread; leave it out for the calling thread, or null to clear the setting. */
+  thread: Schema.optionalKey(Schema.NullOr(ThreadId)),
+});
+export type ChangeReviewSetRequestThreadToolInput =
+  typeof ChangeReviewSetRequestThreadToolInput.Type;
+
+export const ChangeReviewSetRequestThreadToolResult = Schema.Struct({
+  projectId: ProjectId,
+  project: Schema.String,
+  threadId: Schema.NullOr(ThreadId),
+});
+export type ChangeReviewSetRequestThreadToolResult =
+  typeof ChangeReviewSetRequestThreadToolResult.Type;
 
 export const ChangeReviewReadInput = Schema.Struct({
   source: Schema.optional(AgentSourceKey),

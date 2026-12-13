@@ -53,7 +53,6 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { m } from "~/i18n/messages";
 import { cn, newMessageId } from "~/lib/utils";
-import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { threadEnvironment } from "~/state/threads";
@@ -61,6 +60,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
 import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
+import { RequestThreadPicker, useRequestTarget } from "./ChangeReviewRequestTarget";
 import { StartTruncatedPath } from "../StartTruncatedPath";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -126,7 +126,6 @@ export function ChangeReviewFlow({
     resolve,
   );
   const state = query.data;
-  const thread = useQuietThreadShell(threadRef);
   const saveProgress = useAtomCommand(reviewEnvironment.changeReviewUpdateProgress, {
     reportFailure: false,
   });
@@ -139,6 +138,15 @@ export function ChangeReviewFlow({
 
   const review = state?.review ?? null;
   const source = state?.source ?? null;
+  const target = useRequestTarget({
+    environmentId,
+    projectId,
+    threadRef,
+    savedBy: source?.savedBy,
+  });
+  const thread = target.shell;
+  const targetRef: ScopedThreadRef | null =
+    thread === null ? null : { environmentId: thread.environmentId, threadId: thread.id };
   const progressKey =
     review === null ? null : `${environmentId}:${projectId}:${sourceKey}:${review.diffHash}`;
   const pending = useChangeReviewPendingStore((store) =>
@@ -194,12 +202,12 @@ export function ChangeReviewFlow({
 
   // Reviews are written by the open thread's agent, never by a model on its own.
   const askAgent = async (kind: "write" | "update") => {
-    if (source === null || thread === null || threadRef === null || busy) return;
+    if (source === null || thread === null || targetRef === null || busy) return;
     setBusy(true);
     const result = await startTurn({
-      environmentId: threadRef.environmentId,
+      environmentId: targetRef.environmentId,
       input: {
-        threadId: threadRef.threadId,
+        threadId: targetRef.threadId,
         message: {
           messageId: newMessageId(),
           role: "user",
@@ -221,8 +229,8 @@ export function ChangeReviewFlow({
       type: "success",
       title:
         kind === "write"
-          ? m(msg("Asked this thread's agent to write the review"))
-          : m(msg("Asked this thread's agent to update the review")),
+          ? m(msg("Asked the agent to write the review"))
+          : m(msg("Asked the agent to update the review")),
     });
   };
   const canAsk = thread !== null && source !== null;
@@ -280,12 +288,12 @@ export function ChangeReviewFlow({
   }, []);
 
   const sendRequest = async () => {
-    if (review === null || source === null || thread === null || threadRef === null || busy) return;
+    if (review === null || source === null || thread === null || targetRef === null || busy) return;
     setBusy(true);
     const result = await startTurn({
-      environmentId: threadRef.environmentId,
+      environmentId: targetRef.environmentId,
       input: {
-        threadId: threadRef.threadId,
+        threadId: targetRef.threadId,
         message: {
           messageId: newMessageId(),
           role: "user",
@@ -336,6 +344,19 @@ export function ChangeReviewFlow({
         onBack={onBack}
         onGoTo={goTo}
       />
+      {threadRef === null ? (
+        <div className="flex shrink-0 items-center gap-1 border-b px-3 py-1 text-xs text-muted-foreground @xl:px-5">
+          <span className="shrink-0">
+            <T>Requests go to</T>
+          </span>
+          <RequestThreadPicker
+            environmentId={environmentId}
+            projectId={projectId}
+            current={target.chosen}
+            label={thread?.title ?? gt`Choose a thread`}
+          />
+        </div>
+      ) : null}
       <ReviewEnvironment value={environmentId}>
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <div className="mx-auto flex w-full max-w-4xl flex-col gap-9 px-4 py-6 @xl:px-8 @xl:py-8">
@@ -378,7 +399,7 @@ export function ChangeReviewFlow({
             ) : review.changes.length === 0 ? (
               <ReviewNotice
                 title={gt`No review saved yet`}
-                body={gt`No agent saved a review of these changes. Ask this thread's agent to write one.`}
+                body={gt`No agent saved a review of these changes. Ask an agent to write one.`}
                 action={
                   <AskAgentButton
                     label={<T>Generate review</T>}
@@ -2237,9 +2258,9 @@ function FinishView({
             </TooltipTrigger>
             <TooltipPopup side="top">
               {!canSend
-                ? gt`Open a thread to send your review to its agent.`
+                ? gt`Choose a thread under Requests go to, to send your review to its agent.`
                 : hasFeedback(session)
-                  ? gt`Sends your requests, comments and note to this thread's agent as a new message.`
+                  ? gt`Sends your requests, comments and note to the thread's agent as a new message.`
                   : gt`Add a change request, a comment or a note first.`}
             </TooltipPopup>
           </Tooltip>
@@ -2294,7 +2315,7 @@ function AskAgentButton({
   return (
     <Tooltip>
       <TooltipTrigger render={<span tabIndex={0} />}>{button}</TooltipTrigger>
-      <TooltipPopup side="bottom">{gt`Open a thread in this project to ask its agent`}</TooltipPopup>
+      <TooltipPopup side="bottom">{gt`Choose a thread under Requests go to, to ask its agent`}</TooltipPopup>
     </Tooltip>
   );
 }

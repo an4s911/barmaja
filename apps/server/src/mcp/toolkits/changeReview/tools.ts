@@ -3,6 +3,8 @@ import {
   ChangeReviewReadResult,
   ChangeReviewSaveInput,
   ChangeReviewSaveResult,
+  ChangeReviewSetRequestThreadToolInput,
+  ChangeReviewSetRequestThreadToolResult,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -48,6 +50,17 @@ export const ChangeReviewToolkit = Toolkit.make(
     success: ChangeReviewReadResult,
   })
     .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false)
+    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileChangeReviewOff),
+  Tool.make("t3_change_review_set_request_thread", {
+    failure: OrchestratorMcpFailure,
+    failureMode: "return",
+    dependencies,
+    description:
+      "Choose the thread that gets a project's change review requests (Request changes, write or update the review) when the user reviews with no thread open, such as on the standalone review page. `project` is the project's id or name; leave it out for your own project. `thread` defaults to your own thread; send null to clear it, so requests go back to the thread that saved the review.",
+    parameters: ChangeReviewSetRequestThreadToolInput,
+    success: ChangeReviewSetRequestThreadToolResult,
+  })
     .annotate(Tool.Destructive, false)
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileChangeReviewOff),
 );

@@ -6,7 +6,7 @@ import {
   type ChangeReviewBox,
   type ChangeReviewImage,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
@@ -49,6 +49,8 @@ export const StoredProject = Schema.Struct({
   pullRequests: Schema.Array(
     Schema.Struct({ ...ChangeReviewPullRequestRef.fields, addedAt: Schema.String }),
   ),
+  /** Where requests go when no thread is open beside the review. */
+  requestThreadId: Schema.optionalKey(ThreadId),
 });
 export type StoredProject = typeof StoredProject.Type;
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredProject));

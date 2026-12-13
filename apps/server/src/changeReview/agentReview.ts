@@ -12,6 +12,7 @@ import {
   ChangeReviewScreenChange,
   ChangeReviewTerm,
   NonNegativeInt,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -55,6 +56,8 @@ export type SavedAgentChange = typeof SavedAgentChange.Type;
 export const SavedAgentReview = Schema.Struct({
   createdAt: Schema.String,
   updatedAt: Schema.String,
+  /** The thread whose agent saved it last. */
+  savedBy: Schema.optionalKey(ThreadId),
   title: Schema.optionalKey(TrimmedNonEmptyString),
   nextId: NonNegativeInt,
   changes: Schema.Array(SavedAgentChange),
@@ -87,6 +90,7 @@ export function applyAgentSave(
   input: {
     readonly title?: string | undefined;
     readonly changes: ReadonlyArray<ResolvedAgentChange>;
+    readonly savedBy?: ThreadId | undefined;
   },
   now: string,
 ): AgentSaveOutcome {
@@ -143,6 +147,7 @@ export function applyAgentSave(
     review: {
       createdAt: saved?.createdAt ?? now,
       updatedAt: now,
+      ...(input.savedBy === undefined ? {} : { savedBy: input.savedBy }),
       ...(title ? { title } : {}),
       nextId,
       changes,

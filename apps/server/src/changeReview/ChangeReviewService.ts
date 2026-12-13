@@ -10,9 +10,12 @@ import {
   type ChangeReviewPullRequestInput,
   type ChangeReviewPullRequestRef,
   type ChangeReviewReadInput,
+  type ChangeReviewRequestThreadInput,
   type ChangeReviewReadResult,
   type ChangeReviewSaveInput,
   type ChangeReviewSaveResult,
+  type ChangeReviewSetRequestThreadToolInput,
+  type ChangeReviewSetRequestThreadToolResult,
   type ChangeReviewSource,
   type ChangeReviewSourceInput,
   type ChangeReviewSourceState,
@@ -107,6 +110,10 @@ export class ChangeReviewService extends Context.Service<
       input: ChangeReviewProgressInput,
     ) => Effect.Effect<void, ChangeReviewError>;
     readonly approve: (input: ChangeReviewApproveInput) => Effect.Effect<void, ChangeReviewError>;
+    /** Where requests go when no thread is open beside the review; null clears it. */
+    readonly setRequestThread: (
+      input: ChangeReviewRequestThreadInput,
+    ) => Effect.Effect<void, ChangeReviewError>;
     readonly addPullRequest: (
       input: ChangeReviewPullRequestInput,
     ) => Effect.Effect<void, ChangeReviewError>;
@@ -118,6 +125,11 @@ export class ChangeReviewService extends Context.Service<
       readonly threadId: ThreadId;
       readonly review: ChangeReviewSaveInput;
     }) => Effect.Effect<ChangeReviewSaveResult, ChangeReviewError>;
+    /** An agent names the thread for a project's requests: by default its own, in its own project. */
+    readonly setRequestThreadFor: (input: {
+      readonly threadId: ThreadId;
+      readonly input: ChangeReviewSetRequestThreadToolInput;
+    }) => Effect.Effect<ChangeReviewSetRequestThreadToolResult, ChangeReviewError>;
     /** A source's saved review and the edits it does not describe, for an agent to extend. */
     readonly read: (input: {
       readonly threadId: ThreadId;
@@ -455,6 +467,7 @@ const make = Effect.gen(function* () {
       steps: steps.length,
       unviewed: steps.filter((key) => !progress.viewed.includes(key)).length,
       approved: own.approvedDiffHash === entry.diffHash,
+      ...(agent?.savedBy === undefined ? {} : { savedBy: agent.savedBy }),
       ...(review.outdated ? { outdated: true } : {}),
     };
     // Hunk ids of a model-written review belong to the diff it read, so all of a newer diff is new.
@@ -476,6 +489,7 @@ const make = Effect.gen(function* () {
       projectId,
       computedAt: cache.computedAt,
       sources: cache.entries.map((entry) => deriveReview(projectId, entry, stored).source),
+      requestThreadId: stored.requestThreadId ?? null,
       ...(cache.error === undefined ? {} : { error: cache.error }),
     } satisfies ChangeReviewProjectState;
   });
@@ -584,6 +598,59 @@ const make = Effect.gen(function* () {
       ),
     ).pipe(Effect.mapError((cause) => failure("The approval could not be saved.", cause)));
     yield* PubSub.publish(changes, projectId);
+  });
+
+  const setRequestThread: ChangeReviewService["Service"]["setRequestThread"] = Effect.fn(
+    "ChangeReviewService.setRequestThread",
+  )(function* ({ projectId, threadId }) {
+    if (threadId !== null) {
+      const shell = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError((cause) => failure("This thread could not be found.", cause)));
+      if (shell === null) return yield* failure("This thread could not be found.");
+    }
+    yield* updateStored(projectId, (stored) => {
+      const { requestThreadId: _previous, ...rest } = stored;
+      return Effect.succeed(threadId === null ? rest : { ...rest, requestThreadId: threadId });
+    }).pipe(Effect.mapError((cause) => failure("The setting could not be saved.", cause)));
+    yield* PubSub.publish(changes, projectId);
+  });
+
+  const setRequestThreadFor: ChangeReviewService["Service"]["setRequestThreadFor"] = Effect.fn(
+    "ChangeReviewService.setRequestThreadFor",
+  )(function* ({ threadId, input }) {
+    const known = yield* projects
+      .listShells()
+      .pipe(Effect.mapError((cause) => failure("The projects could not be read.", cause)));
+    let projectId: ProjectId;
+    if (input.project === undefined) {
+      const shell = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError((cause) => failure("This thread could not be found.", cause)));
+      if (shell === null) return yield* failure("This thread could not be found.");
+      projectId = shell.projectId;
+    } else {
+      const wanted = input.project.trim().toLowerCase();
+      const byId = known.find((project) => project.id === input.project);
+      const byName = known.filter((project) => project.title.toLowerCase() === wanted);
+      const match = byId ?? (byName.length === 1 ? byName[0] : undefined);
+      if (match === undefined) {
+        const names = known.map((project) => project.title).join(", ");
+        return yield* failure(
+          byName.length > 1
+            ? `More than one project is named "${input.project}". Give its id.`
+            : `No project "${input.project}". Projects: ${names}.`,
+        );
+      }
+      projectId = match.id;
+    }
+    const target = input.thread === undefined ? threadId : input.thread;
+    yield* setRequestThread({ projectId, threadId: target });
+    return {
+      projectId,
+      project: known.find((project) => project.id === projectId)?.title ?? projectId,
+      threadId: target,
+    };
   });
 
   const addPullRequest: ChangeReviewService["Service"]["addPullRequest"] = Effect.fn(
@@ -753,7 +820,7 @@ const make = Effect.gen(function* () {
           const stored = yield* readStored(projectId);
           const outcome = applyAgentSave(
             storedSource(stored, sourceKey).agent,
-            { title: input.review.title, changes: resolved },
+            { title: input.review.title, changes: resolved, savedBy: input.threadId },
             now,
           );
           if (!outcome.ok) return yield* failure(outcome.message);
@@ -858,6 +925,8 @@ const make = Effect.gen(function* () {
     refresh,
     updateProgress,
     approve,
+    setRequestThread,
+    setRequestThreadFor,
     addPullRequest,
     removePullRequest,
     save,

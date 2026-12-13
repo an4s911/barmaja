@@ -212,6 +212,10 @@ export function createReviewEnvironmentAtoms<R, E>(
       label: "environment-data:review:change-review-approve",
       tag: WS_METHODS.changeReviewApprove,
     }),
+    changeReviewSetRequestThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-set-request-thread",
+      tag: WS_METHODS.changeReviewSetRequestThread,
+    }),
     changeReviewAddPullRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:review:change-review-add-pull-request",
       tag: WS_METHODS.changeReviewAddPullRequest,
