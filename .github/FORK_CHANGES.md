@@ -44,7 +44,7 @@ Good to know:
 
 - When no agent saved a review, **Generate review** sends a short message to the thread you have open, asking its agent to write the review with the change-review tools. Agents can read any source's review with `t3_change_review_read` and save to it with `t3_change_review_save`.
 - When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Update review** asks the open thread's agent to bring it up to date. Saved changes whose code is gone are hidden.
-- Agents keep review text short: titles up to 60 characters, other text up to 140.
+- Agents keep review text short: titles up to 80 characters, other text up to 140.
 - Reviews, your progress and approvals are stored per project on the server, so they show on every device.
 - While change review is off, agents do not see the change-review tools.
 - Web and desktop; on a phone, use the standalone page.

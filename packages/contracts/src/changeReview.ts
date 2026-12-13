@@ -311,7 +311,7 @@ const AgentText = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 
 /** Barmaja: what a reviewer reads at a glance; the save tool asks for these and rejects longer. */
 export const CHANGE_REVIEW_TEXT_LIMITS = {
-  title: 60,
+  title: 80,
   why: 140,
   before: 140,
   after: 140,
@@ -376,7 +376,7 @@ export const ChangeReviewAgentChange = Schema.Struct({
   secondaryKind: Schema.optional(Schema.Literals(["logic", "visual"])),
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
     description:
-      'What is different now, ≤ 60 characters, like "Branch reviews now compare with the parent branch, not main"; never a heading like "Branch sources".',
+      'What is different now, ≤ 80 characters, like "Branch reviews now compare with the parent branch, not main"; never a heading like "Branch sources".',
   }),
   why: AgentText(2000),
   details: Schema.optional(Schema.Array(AgentText(1000)).check(Schema.isMaxLength(5))),
