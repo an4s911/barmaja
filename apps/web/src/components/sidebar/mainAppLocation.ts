@@ -29,6 +29,8 @@ const SHELL_LESS_PATHS = new Set([
   "/connect-agent",
   "/approve-agent",
   GUEST_PAGE_PATH,
+  // Barmaja: the standalone change review page.
+  "/review",
 ]);
 
 export function isShellLessPage(pathname: string) {
