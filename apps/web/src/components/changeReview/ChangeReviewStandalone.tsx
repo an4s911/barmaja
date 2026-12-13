@@ -4,6 +4,7 @@ import { T, useGT } from "gt-react";
 import { FolderIcon, ListChecksIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useProjects, useServerConfigs } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
@@ -17,6 +18,8 @@ const PROJECT_KEY = "barmaja:change-review-page:project";
 /** Barmaja: the standalone page: pick a project, then review its changes; no app shell. */
 export function ChangeReviewStandalone() {
   const gt = useGT();
+  // Subscribing starts the theme's device-mode listener, so the page follows the device live.
+  useRenderedAppearance();
   const environmentId = usePrimaryEnvironmentId();
   const serverConfigs = useServerConfigs();
   const scratchRoot =

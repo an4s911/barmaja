@@ -171,6 +171,12 @@ export function readAppearanceModePreference(theme: Theme): ThemePreferenceMode 
   return getThemePreferenceMode(theme) ?? "light";
 }
 
+// Barmaja: the standalone change review page always follows the device's light/dark mode.
+function effectiveAppearanceMode(theme: Theme): ThemePreferenceMode {
+  if (typeof window !== "undefined" && window.location?.pathname === "/review") return "system";
+  return readAppearanceModePreference(theme);
+}
+
 function writeAppearanceModePreference(appearanceMode: ThemePreferenceMode): void {
   if (typeof window === "undefined") return;
   try {
@@ -278,6 +284,8 @@ function resolveBrowserChromeSurface(): HTMLElement {
 
 export function syncBrowserChromeTheme() {
   if (typeof document === "undefined" || typeof getComputedStyle === "undefined") return;
+  // Clear the last sync's inline colour, or a body-only page reads it back and never changes.
+  document.body.style.backgroundColor = "";
   const rootStyles = getComputedStyle(document.documentElement);
   const themeChromeColor = document.documentElement.dataset.themeId
     ? normalizeThemeColor(rootStyles.getPropertyValue("--app-chrome-background"))
@@ -308,7 +316,7 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
   if (preservePreview && document.documentElement.dataset?.themeId === THEME_PREVIEW_ID) {
     return;
   }
-  const appearanceMode = readAppearanceModePreference(theme);
+  const appearanceMode = effectiveAppearanceMode(theme);
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
   const themeHalves = readStoredThemeHalves();
@@ -401,7 +409,7 @@ function getSnapshot(): ThemeSnapshot {
   if (!snapshotStale && lastSnapshot) return lastSnapshot;
   snapshotStale = false;
   const theme = getStored();
-  const appearanceMode = readAppearanceModePreference(theme);
+  const appearanceMode = effectiveAppearanceMode(theme);
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
   const themeHalves = readStoredThemeHalves();
@@ -435,7 +443,7 @@ function getServerSnapshot() {
 
 function handleSystemAppearanceChange() {
   const storedTheme = getStored();
-  if (readAppearanceModePreference(storedTheme) === "system") {
+  if (effectiveAppearanceMode(storedTheme) === "system") {
     applyTheme(storedTheme, { suppressTransitions: true });
   }
   emitChange();

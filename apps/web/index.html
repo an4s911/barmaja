@@ -256,15 +256,19 @@
           const storedFollowSystem = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
           const preferenceMode =
             theme === "light" || theme === "dark" ? theme : (legacyMode ?? baseAppearance);
-          const appearanceMode = isThemePreferenceMode(storedAppearanceMode)
-            ? storedAppearanceMode
-            : storedFollowSystem === "true"
+          // Barmaja: the standalone change review page always follows the device.
+          const appearanceMode =
+            window.location.pathname === "/review"
               ? "system"
-              : storedFollowSystem === "false"
-                ? preferenceMode
-                : theme === "system"
+              : isThemePreferenceMode(storedAppearanceMode)
+                ? storedAppearanceMode
+                : storedFollowSystem === "true"
                   ? "system"
-                  : preferenceMode;
+                  : storedFollowSystem === "false"
+                    ? preferenceMode
+                    : theme === "system"
+                      ? "system"
+                      : preferenceMode;
           // A valid mix half for the wanted appearance takes over: it decides
           // light vs dark even when the base theme cannot render that mode.
           // Mirrors the runtime's halves-aware resolveThemeAppearance.
