@@ -230,6 +230,38 @@ it.layer(gitLayer)("change review sources", (it) => {
         recorded?.files.map((file) => file.path),
         ["idea.md"],
       );
+
+      const files = (branch: string) =>
+        readGitSources(driver, root).pipe(
+          Effect.map((sources) =>
+            sources.find((source) => source.key === `branch:${branch}`)?.files.map((f) => f.path),
+          ),
+        );
+      const remote = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-change-review-remote-" });
+      yield* git("init", "--bare", remote);
+      yield* git("remote", "add", "origin", remote);
+      yield* git("push", "origin", "main", "work");
+
+      // The local base has a commit origin lacks; a branch built on it shows only its own.
+      yield* git("checkout", "work");
+      yield* commit("work-unpushed.md");
+      yield* git("checkout", "-b", "on-local");
+      yield* commit("on-local.md");
+      yield* git("config", "branch.on-local.t3-merge-base", "work");
+      yield* git("checkout", "main");
+      assert.deepEqual(yield* files("on-local"), ["on-local.md"]);
+
+      // A stale local base changes nothing for a branch made from origin's newer copy.
+      yield* git("checkout", "-b", "dev");
+      for (const file of ["dev-c.md", "dev-d.md"]) yield* commit(file);
+      yield* git("push", "origin", "dev");
+      yield* git("checkout", "main");
+      yield* git("branch", "-f", "dev", "main");
+      yield* git("checkout", "-b", "on-remote", "origin/dev");
+      yield* commit("on-remote.md");
+      yield* git("config", "branch.on-remote.t3-merge-base", "dev");
+      yield* git("checkout", "main");
+      assert.deepEqual(yield* files("on-remote"), ["on-remote.md"]);
     }),
   );
 });
