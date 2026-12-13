@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { SnapShotSource } from "@t3tools/contracts";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
@@ -39,6 +40,8 @@ export interface ExpandedImageItem {
   originalUrl?: string;
   srcFragment?: string;
   actionsSource?: MediaActionSource;
+  /** Barmaja: drawn over the image at its shown size, such as change review's red marker. */
+  decoration?: ReactNode;
 }
 
 export interface ExpandedImagePreview {
