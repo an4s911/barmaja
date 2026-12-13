@@ -382,6 +382,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     },
     "threadPanel.toggle": () => toggleThreadPanel(),
     "diff.toggle": () => onToggleDiff(),
+    "changeReview.open": () => addChangeReviewSurface(),
   } satisfies ChatShortcutCommands;
 
   return {
