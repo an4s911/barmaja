@@ -1242,6 +1242,61 @@ function singlePage(changePart: ChangeReviewPart): "added" | "removed" | null {
   return null;
 }
 
+/** A side without its own box marks the same area as the other side: both show one page. */
+function sideBox(image: ChangeReviewImage | undefined, otherBox: ChangeReviewBox | undefined) {
+  return image?.box ?? (otherBox !== undefined && otherBox.height > 0 ? otherBox : undefined);
+}
+
+interface ViewerEntry {
+  readonly side: "before" | "after";
+  readonly shot: Shot;
+  readonly other?: Shot;
+  readonly name: string;
+  readonly theme: string | undefined;
+}
+
+/**
+ * Opens a group of captures in T3's image viewer, like a message's images: 1/2, 2/2 and the
+ * arrow keys. Each capture keeps its red marker there.
+ */
+function useViewerGroup(entries: ReadonlyArray<ViewerEntry>, onOpen?: () => void) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const seen = new Set<string>();
+  const shown = entries.flatMap((entry) => {
+    const { image, url, size } = entry.shot;
+    if (image === undefined || url._tag !== "Success" || seen.has(image.attachmentId)) return [];
+    seen.add(image.attachmentId);
+    const box = sideBox(image, entry.other?.image?.box);
+    return [
+      {
+        id: image.attachmentId,
+        item: {
+          src: url.url,
+          name: entry.theme === undefined ? entry.name : `${entry.name} · ${entry.theme}`,
+          ...(image.clip === true ? { type: "video" as const } : {}),
+          ...(box !== undefined && size !== undefined && image.clip !== true
+            ? { decoration: <Marker side={entry.side} box={box} size={size} /> }
+            : {}),
+        },
+      },
+    ];
+  });
+  const index = shown.findIndex((entry) => entry.id === openId);
+  return {
+    open: (image: ChangeReviewImage) => {
+      onOpen?.();
+      setOpenId(image.attachmentId);
+    },
+    dialog:
+      index === -1 ? null : (
+        <ExpandedImageDialog
+          preview={{ images: shown.map((entry) => entry.item), index }}
+          onClose={() => setOpenId(null)}
+        />
+      ),
+  };
+}
+
 function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   const gt = useGT();
   const appearance = useRenderedAppearance();
@@ -1258,6 +1313,31 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   const after = useScreenshot(
     dark ? (changePart.afterImageDark ?? changePart.afterImage) : changePart.afterImage,
   );
+  const otherBefore = useScreenshot(
+    hasDark ? (dark ? changePart.beforeImage : changePart.beforeImageDark) : undefined,
+  );
+  const otherAfter = useScreenshot(
+    hasDark ? (dark ? changePart.afterImage : changePart.afterImageDark) : undefined,
+  );
+  const themeName = (inDark: boolean) => (hasDark ? (inDark ? gt`dark` : gt`light`) : undefined);
+  const viewer = useViewerGroup([
+    { side: "before", shot: before, other: after, name: gt`Before`, theme: themeName(dark) },
+    { side: "after", shot: after, other: before, name: gt`After`, theme: themeName(dark) },
+    {
+      side: "before",
+      shot: otherBefore,
+      other: otherAfter,
+      name: gt`Before`,
+      theme: themeName(!dark),
+    },
+    {
+      side: "after",
+      shot: otherAfter,
+      other: otherBefore,
+      name: gt`After`,
+      theme: themeName(!dark),
+    },
+  ]);
   const themeButton = hasDark ? (
     <ThemeButton dark={dark} onToggle={() => setSiteTheme(dark ? "light" : "dark")} />
   ) : null;
@@ -1271,8 +1351,10 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
           shot={single === "added" ? after : before}
           page={changePart.page}
           deleted={single === "removed"}
+          onOpen={viewer.open}
         />
         <PageLinks part={changePart} kind={single} dark={dark} />
+        {viewer.dialog}
       </figure>
     );
   }
@@ -1331,6 +1413,7 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
           otherBox={after.image?.box}
           closeUp={closeUp}
           page={changePart.page}
+          onOpen={viewer.open}
         />
         <StageColumn
           side="after"
@@ -1338,8 +1421,10 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
           otherBox={before.image?.box}
           closeUp={closeUp}
           page={changePart.page}
+          onOpen={viewer.open}
         />
       </div>
+      {viewer.dialog}
     </figure>
   );
 }
@@ -1467,17 +1552,17 @@ function StageColumn({
   otherBox,
   closeUp,
   page,
+  onOpen,
 }: {
   side: "before" | "after";
   shot: Shot;
   otherBox: ChangeReviewBox | undefined;
   closeUp: boolean;
   page: string | undefined;
+  onOpen: (image: ChangeReviewImage) => void;
 }) {
   const clip = useClip();
-  // A side without its own box marks the same area as the other side: both show one page.
-  const box =
-    shot.image?.box ?? (otherBox !== undefined && otherBox.height > 0 ? otherBox : undefined);
+  const box = sideBox(shot.image, otherBox);
   const area =
     closeUp && box !== undefined && box.height > 0 && shot.size !== undefined
       ? closeUpArea(box, shot.size)
@@ -1499,6 +1584,7 @@ function StageColumn({
         closeUp={closeUp}
         page={page}
         clip={clip}
+        onOpen={onOpen}
       />
       {shot.image?.clip === true && !(closeUp && area === undefined) ? (
         <ClipControls clip={clip} />
@@ -1517,6 +1603,7 @@ function ShotFrame({
   page,
   clip,
   tag,
+  onOpen,
 }: {
   side: "before" | "after";
   shot: Shot;
@@ -1526,6 +1613,7 @@ function ShotFrame({
   page: string | undefined;
   clip?: Clip;
   tag?: ReactNode;
+  onOpen: (image: ChangeReviewImage) => void;
 }) {
   const empty = side === "before" ? <T>Nothing here before</T> : <T>Removed</T>;
   return (
@@ -1563,6 +1651,7 @@ function ShotFrame({
               shot={shot}
               image={shot.image}
               clip={clip}
+              onOpen={onOpen}
               className="absolute max-w-none"
               style={{
                 width: percent(shot.size.width / area.width),
@@ -1582,6 +1671,7 @@ function ShotFrame({
               shot={shot}
               image={shot.image}
               clip={clip}
+              onOpen={onOpen}
               className="block h-auto w-full"
             />
             {box !== undefined && shot.size !== undefined ? (
@@ -1600,11 +1690,13 @@ function SingleShot({
   shot,
   page,
   deleted,
+  onOpen,
 }: {
   side: "before" | "after";
   shot: Shot;
   page: string | undefined;
   deleted: boolean;
+  onOpen: (image: ChangeReviewImage) => void;
 }) {
   const clip = useClip();
   return (
@@ -1618,6 +1710,7 @@ function SingleShot({
         box={shot.image?.box}
         page={page}
         clip={clip}
+        onOpen={onOpen}
         {...(deleted ? { tag: <T>Deleted</T> } : {})}
       />
       {shot.image?.clip === true ? <ClipControls clip={clip} /> : null}
@@ -1688,6 +1781,32 @@ function PageLinks({
 
 /** "/settings · list row": a chip with a hover preview, or plain muted text when there is none. */
 function LinkChip({ link, dark }: { link: ChangeReviewLink; dark: boolean }) {
+  const gt = useGT();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const light = useScreenshot(link.image);
+  const darkShot = useScreenshot(link.imageDark);
+  const hasDark = link.imageDark !== undefined;
+  const shown = dark && hasDark ? darkShot : light;
+  const other = dark && hasDark ? light : darkShot;
+  const name = `${link.page} · ${link.where}`;
+  // The viewer lives outside the preview, which closes as it opens so it never covers it.
+  const viewer = useViewerGroup(
+    [
+      {
+        side: "after",
+        shot: shown,
+        name,
+        theme: hasDark ? (dark ? gt`dark` : gt`light`) : undefined,
+      },
+      {
+        side: "after",
+        shot: other,
+        name,
+        theme: hasDark ? (dark ? gt`light` : gt`dark`) : undefined,
+      },
+    ],
+    () => setPreviewOpen(false),
+  );
   const phrase = (
     <span>
       <code className="font-mono text-xs">{link.page}</code>
@@ -1699,30 +1818,40 @@ function LinkChip({ link, dark }: { link: ChangeReviewLink; dark: boolean }) {
     return <span className="text-muted-foreground">{phrase}</span>;
   }
   return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        render={
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-sm hover:bg-accent"
-          />
-        }
-      >
-        {link.image === undefined ? null : (
-          <ImageIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        )}
-        {phrase}
-      </PopoverTrigger>
-      <PopoverPopup side="top" className="w-96">
-        <LinkPreview link={link} dark={dark} />
-      </PopoverPopup>
-    </Popover>
+    <>
+      <Popover open={previewOpen} onOpenChange={setPreviewOpen}>
+        <PopoverTrigger
+          openOnHover
+          render={
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-sm hover:bg-accent"
+            />
+          }
+        >
+          {link.image === undefined ? null : (
+            <ImageIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          {phrase}
+        </PopoverTrigger>
+        <PopoverPopup side="top" className="w-96">
+          <LinkPreview link={link} shot={shown} onOpen={viewer.open} />
+        </PopoverPopup>
+      </Popover>
+      {viewer.dialog}
+    </>
   );
 }
 
-function LinkPreview({ link, dark }: { link: ChangeReviewLink; dark: boolean }) {
-  const shot = useScreenshot(dark ? (link.imageDark ?? link.image) : link.image);
+function LinkPreview({
+  link,
+  shot,
+  onOpen,
+}: {
+  link: ChangeReviewLink;
+  shot: Shot;
+  onOpen: (image: ChangeReviewImage) => void;
+}) {
   return (
     <div className="flex flex-col gap-2.5">
       {link.linkText === undefined ? null : (
@@ -1734,7 +1863,13 @@ function LinkPreview({ link, dark }: { link: ChangeReviewLink; dark: boolean }) 
       )}
       {shot.image === undefined ? null : (
         <div className="mx-auto w-full" style={fitHeight(shot.size, 40)}>
-          <ShotFrame side="after" shot={shot} box={shot.image.box} page={link.page} />
+          <ShotFrame
+            side="after"
+            shot={shot}
+            box={shot.image.box}
+            page={link.page}
+            onOpen={onOpen}
+          />
         </div>
       )}
     </div>
@@ -1767,7 +1902,14 @@ function Marker({
         )}
         style={position}
       >
-        <span className="absolute end-0 bottom-full mb-0.5 whitespace-nowrap rounded-sm bg-destructive px-1 text-xs leading-4 text-white">
+        <span
+          className={cn(
+            "absolute whitespace-nowrap rounded-sm bg-destructive px-1 text-2xs leading-3.5 font-medium text-white",
+            // Grow toward the middle of the image, so the label stays inside it at every edge.
+            (box.x + box.width) / size.width < 0.5 ? "left-0" : "right-0",
+            box.y / size.height < 0.12 ? "top-full mt-0.5" : "bottom-full mb-0.5",
+          )}
+        >
           {side === "before" ? <T>added here</T> : <T>removed here</T>}
         </span>
       </span>
@@ -1790,18 +1932,19 @@ function Screenshot({
   shot,
   image,
   clip,
+  onOpen,
   className,
   style,
 }: {
   shot: Shot;
   image: ChangeReviewImage;
   clip?: Clip | undefined;
+  onOpen: (image: ChangeReviewImage) => void;
   className: string;
   style?: CSSProperties;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const gt = useGT();
   const { url, size } = shot;
   const ratio = size === undefined ? undefined : { aspectRatio: `${size.width} / ${size.height}` };
@@ -1823,29 +1966,15 @@ function Screenshot({
     setRetried(true);
     void shot.refresh().catch(() => undefined);
   };
-  const viewer = expanded ? (
-    <ExpandedImageDialog
-      preview={{
-        images: [
-          { src: url.url, name: image.alt, ...(image.clip === true ? { type: "video" } : {}) },
-        ],
-        index: 0,
-      }}
-      onClose={() => setExpanded(false)}
-    />
-  ) : null;
   const opener = (children: ReactNode) => (
-    <>
-      <button
-        type="button"
-        aria-label={gt`Open ${image.alt}`}
-        className="block w-full cursor-zoom-in"
-        onClick={() => setExpanded(true)}
-      >
-        {children}
-      </button>
-      {viewer}
-    </>
+    <button
+      type="button"
+      aria-label={gt`Open ${image.alt}`}
+      className="block w-full cursor-zoom-in"
+      onClick={() => onOpen(image)}
+    >
+      {children}
+    </button>
   );
   if (image.clip === true) {
     return opener(

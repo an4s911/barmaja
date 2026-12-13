@@ -1791,6 +1791,7 @@ function OpenCommandPaletteDialog(props: {
         searchTerms: ["review", "changes", "diff", "approve", "request changes", "change review"],
         title: gt`Open change review`,
         icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "changeReview.open",
         run: async () => {
           useRightPanelStore.getState().open(threadRef, "change-review");
         },

@@ -311,7 +311,7 @@ const AgentText = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 
 /** Barmaja: what a reviewer reads at a glance; the save tool asks for these and rejects longer. */
 export const CHANGE_REVIEW_TEXT_LIMITS = {
-  title: 60,
+  title: 80,
   why: 140,
   before: 140,
   after: 140,
@@ -348,7 +348,10 @@ export type ChangeReviewAgentFile = typeof ChangeReviewAgentFile.Type;
 const AgentScreenshot = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
 
 export const ChangeReviewAgentPart = Schema.Struct({
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
+    description:
+      'What this part changed, said as a change, like "«Checkout» is now a green «Pay now»"; never a topic like "Button markup".',
+  }),
   before: AgentText(2000),
   after: AgentText(2000),
   example: Schema.optional(AgentText(2000)),
@@ -371,7 +374,10 @@ export const ChangeReviewAgentChange = Schema.Struct({
   id: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
   kind: ChangeReviewKind,
   secondaryKind: Schema.optional(Schema.Literals(["logic", "visual"])),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
+    description:
+      'What is different now, ≤ 80 characters, like "Branch reviews now compare with the parent branch, not main"; never a heading like "Branch sources".',
+  }),
   why: AgentText(2000),
   details: Schema.optional(Schema.Array(AgentText(1000)).check(Schema.isMaxLength(5))),
   terms: Schema.optional(
@@ -391,7 +397,12 @@ const AgentSourceKey = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 /** What an agent saves: new changes, or replacements by `id`, to its own source or a named one. */
 export const ChangeReviewSaveInput = Schema.Struct({
   source: Schema.optional(AgentSourceKey),
-  title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(400))),
+  title: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
+      description:
+        'What the whole review changes, like "Cart takes coupons and checkout says «Pay now»"; never a branch name like "feat/cart vs main".',
+    }),
+  ),
   changes: Schema.Array(ChangeReviewAgentChange).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(20),
