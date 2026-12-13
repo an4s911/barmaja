@@ -75,7 +75,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "threadPanel.toggle",
   "rightPanel.toggleMaximized",
   "rightPanel.close",
-  // Barmaja: opens Change review in the right panel; no default key.
+  // Barmaja: toggles Change review in the right panel; no default key. Kept as "open" so saved bindings survive.
   "changeReview.open",
   "view.reopenClosed",
   "pullRequest.copyNumber",

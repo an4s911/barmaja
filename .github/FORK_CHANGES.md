@@ -22,7 +22,7 @@ A **Terminal: Toggle Maximized** keybinding command (Settings → Keybindings, u
 
 ### Change review
 
-Review a project's changes one logical change at a time instead of file by file. It is off by default: turn on **Change review** in Settings → Threads. Then open it from the right panel's **+** menu (**Change review**) or **Open change review** in the command palette. To open it with a key, bind **Change Review: Open** in Settings → Keybindings (there is no default key); it only opens the panel, so pressing it again changes nothing.
+Review a project's changes one logical change at a time instead of file by file. It is off by default: turn on **Change review** in Settings → Threads. Then open it from the right panel's **+** menu (**Change review**) or **Open change review** in the command palette. To toggle it with a key, bind **Change Review: Toggle** in Settings → Keybindings (there is no default key): it opens the right panel on Change review, and closes the panel when Change review is already showing.
 
 The panel lists everything in the project waiting for review: changes not pushed yet, each worktree and branch not merged into main, and pull requests you added. Each row shows its size, whether an agent saved its review, and how many steps you have not viewed. An amber dot marks changes that are not committed yet. Approved rows move to **Approved** at the bottom and come back when their code changes; merged branches and closed pull requests drop out. The list updates when a turn ends, or with **Refresh**.
 
