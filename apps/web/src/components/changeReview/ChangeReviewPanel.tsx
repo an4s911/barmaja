@@ -50,11 +50,14 @@ export function ChangeReviewPanel({
   projectId,
   threadRef,
   standalone = false,
+  title,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
   threadRef: ScopedThreadRef | null;
   standalone?: boolean;
+  /** Replaces the "Change review" heading of the list of changes. */
+  title?: ReactNode;
 }) {
   const gt = useGT();
   const enabled = useChangeReviewEnabled(environmentId);
@@ -85,6 +88,7 @@ export function ChangeReviewPanel({
           environmentId={environmentId}
           projectId={projectId}
           standalone={standalone}
+          title={title}
           onSelect={select}
         />
       )}
@@ -96,11 +100,13 @@ function SourceList({
   environmentId,
   projectId,
   standalone,
+  title,
   onSelect,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
   standalone: boolean;
+  title: ReactNode;
   onSelect: (sourceKey: string) => void;
 }) {
   const gt = useGT();
@@ -176,9 +182,11 @@ function SourceList({
     <>
       <header className="flex h-10 shrink-0 items-center gap-2 border-b ps-3 pe-1.5">
         <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-          <T>Change review</T>
-        </span>
+        {title ?? (
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+            <T>Change review</T>
+          </span>
+        )}
         {standalone ? null : <ChangeReviewPhoneButton environmentId={environmentId} />}
         {canOperate ? (
           <Tooltip>

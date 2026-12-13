@@ -738,16 +738,23 @@ function WithTerms({ text, terms }: { text: string; terms: ReadonlyArray<ChangeR
       <Fragment key={index}>{piece.text}</Fragment>
     ) : (
       // oxlint-disable-next-line react/no-array-index-key -- pieces come from one fixed string
-      <Tooltip key={index}>
-        <TooltipTrigger
+      <Popover key={index}>
+        <PopoverTrigger
+          openOnHover
           render={
-            <span className="cursor-help underline decoration-muted-foreground decoration-dotted underline-offset-4" />
+            <button
+              type="button"
+              // Inline text that explains itself on hover or tap, not a button look.
+              className="cursor-help text-start underline decoration-muted-foreground decoration-dotted underline-offset-4"
+            />
           }
         >
           {piece.text}
-        </TooltipTrigger>
-        <TooltipPopup>{piece.term.meaning}</TooltipPopup>
-      </Tooltip>
+        </PopoverTrigger>
+        <PopoverPopup side="top" className="max-w-72">
+          {piece.term.meaning}
+        </PopoverPopup>
+      </Popover>
     ),
   );
 }
@@ -879,7 +886,7 @@ function ChangeView({
             </NotePopover>
           </span>
         </div>
-        <h1 className="text-balance text-2xl font-semibold tracking-tight @xl:text-3xl">
+        <h1 className="text-balance text-xl font-semibold tracking-tight @xl:text-3xl">
           <Marked text={stepTitle(change, gt)} terms={change.terms} />
         </h1>
         {change.why.length > 0 && visualOnly ? (
@@ -1747,7 +1754,7 @@ function Marker({
         )}
         style={position}
       >
-        <span className="absolute -top-2.5 end-0 rounded-sm bg-destructive px-1 text-xs leading-4 text-white">
+        <span className="absolute end-0 bottom-full mb-0.5 whitespace-nowrap rounded-sm bg-destructive px-1 text-xs leading-4 text-white">
           {side === "before" ? <T>added here</T> : <T>removed here</T>}
         </span>
       </span>
@@ -2072,7 +2079,7 @@ function ReviewFooter({
   const gt = useGT();
   const requested = request !== null && request.trim().length > 0;
   return (
-    <footer className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-t px-4 py-3 @xl:px-8">
+    <footer className="flex min-h-16 shrink-0 items-start justify-between gap-3 border-t px-4 py-3 @xl:px-8">
       {request === null ? (
         <span />
       ) : (
@@ -2173,7 +2180,7 @@ function FinishView({
             ? gt`All ${{ count: main.length }} changes viewed`
             : gt`${{ viewed: viewedMain }} of ${{ count: main.length }} changes viewed`}
         </span>
-        <h1 className="text-2xl font-semibold tracking-tight @xl:text-3xl">
+        <h1 className="text-xl font-semibold tracking-tight @xl:text-3xl">
           {approved ? (
             <T>Approved</T>
           ) : session.requestedAt !== null ? (

@@ -35,32 +35,14 @@ export function ChangeReviewStandalone() {
 
   return (
     <main className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-        <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" />
-        {project === null ? (
+      {project === null ? (
+        <header className="flex h-10 shrink-0 items-center gap-2 border-b ps-3 pe-1.5">
+          <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-semibold">
             <T>Change review</T>
           </span>
-        ) : (
-          <Select
-            value={project.id}
-            onValueChange={(value) => {
-              if (typeof value === "string") choose(value as ProjectId);
-            }}
-          >
-            <SelectTrigger aria-label={gt`Project`} className="min-w-0 flex-1">
-              <SelectValue>{project.title}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup alignItemWithTrigger={false}>
-              {projects.map((candidate) => (
-                <SelectItem key={candidate.id} value={candidate.id}>
-                  {candidate.title}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        )}
-      </header>
+        </header>
+      ) : null}
       {environmentId === null ? (
         <div className="grid flex-1 place-items-center">
           <Spinner />
@@ -97,6 +79,25 @@ export function ChangeReviewStandalone() {
           projectId={project.id}
           threadRef={null}
           standalone
+          title={
+            <Select
+              value={project.id}
+              onValueChange={(value) => {
+                if (typeof value === "string") choose(value as ProjectId);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Project`} className="min-w-0 flex-1">
+                <SelectValue>{project.title}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup alignItemWithTrigger={false}>
+                {projects.map((candidate) => (
+                  <SelectItem key={candidate.id} value={candidate.id}>
+                    {candidate.title}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
         />
       )}
     </main>
