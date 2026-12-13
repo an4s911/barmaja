@@ -205,13 +205,41 @@ const branchBase = Effect.fn("ChangeReview.branchBase")(function* (
     branch === null
       ? null
       : yield* git.resolveComparisonBase(cwd, branch).pipe(Effect.orElseSucceed(() => null));
-  if (resolved !== null) {
+  if (branch !== null && resolved !== null) {
     return {
-      ref: resolved.comparisonRef,
+      refs: yield* withLocalCopy(git, cwd, branch, resolved.comparisonRef),
       name: resolved.baseRef.replace(/^refs\/(?:heads|remotes)\//, ""),
     };
   }
-  return main === null ? null : { ref: main.compareRef, name: main.compareRef };
+  return main === null ? null : { refs: [main.compareRef], name: main.compareRef };
+});
+
+/**
+ * A recorded base name compared on a remote also counts its local copy, so unpushed base commits
+ * stay out of the review while a stale local copy changes nothing: `git merge-base` with both picks
+ * the nearer one.
+ */
+const withLocalCopy = Effect.fn("ChangeReview.withLocalCopy")(function* (
+  git: Git,
+  cwd: string,
+  branch: string,
+  comparisonRef: string,
+) {
+  const remoteOnly = [comparisonRef];
+  const exactRef = yield* git
+    .readConfigValue(cwd, `branch.${branch}.t3-merge-base-ref`)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (exactRef) return remoteOnly;
+  const name = yield* git.readBranchBase(cwd, branch).pipe(Effect.orElseSucceed(() => null));
+  if (!name || name.startsWith("refs/") || !comparisonRef.startsWith("refs/remotes/")) {
+    return remoteOnly;
+  }
+  if (!comparisonRef.endsWith(`/${name}`) || comparisonRef === `refs/remotes/${name}`) {
+    return remoteOnly;
+  }
+  const localRef = `refs/heads/${name}`;
+  const hasLocal = (yield* run(git, cwd, ["rev-parse", "--verify", "--quiet", localRef])) !== null;
+  return hasLocal ? [comparisonRef, localRef] : remoteOnly;
 });
 
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
@@ -273,8 +301,11 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
     if (main !== null && worktree.branch === main.name) continue;
     const compared = yield* branchBase(git, worktree.path, worktree.branch, main);
     const base =
-      (yield* run(git, worktree.path, ["merge-base", "HEAD", compared?.ref ?? "HEAD"]))?.trim() ||
-      "HEAD";
+      (yield* run(git, worktree.path, [
+        "merge-base",
+        "HEAD",
+        ...(compared?.refs ?? ["HEAD"]),
+      ]))?.trim() || "HEAD";
     const read = yield* readSource(git, { cwd: worktree.path, base });
     if (read.files.length === 0) continue;
     sources.push({
@@ -308,7 +339,7 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
       const base = (yield* run(git, root, [
         "merge-base",
         branch,
-        compared?.ref ?? main.compareRef,
+        ...(compared?.refs ?? [main.compareRef]),
       ]))?.trim();
       if (!base) continue;
       const read = yield* readSource(git, { cwd: root, base, ref: branch });
