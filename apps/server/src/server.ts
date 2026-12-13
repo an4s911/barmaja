@@ -146,6 +146,7 @@ import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import * as ChangeReviewPage from "./changeReview/ChangeReviewPage.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
@@ -428,7 +429,7 @@ const layerHttpServer = Layer.unwrap(
         if (config.privateNetworkOnly) {
           runSync(closeNonPrivateNetworkConnections(server));
         }
-        return server;
+        return ChangeReviewPage.attachAppServer(server);
       },
       {
         host: bindHost,
@@ -1401,6 +1402,7 @@ const layerMakeServer = Layer.unwrap(
       layerDesktopReadySignal,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
+      ChangeReviewPage.layer,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
     );

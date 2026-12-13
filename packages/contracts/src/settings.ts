@@ -24,6 +24,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
+  PortSchema,
 } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
@@ -1514,6 +1515,12 @@ export const ServerSettings = Schema.Struct({
   ),
   // Barmaja: Change review (panel, PR buttons, palette entry, agent save tool) is opt-in.
   changeReviewEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Barmaja: a loopback port that serves only the standalone change review page; null is off.
+  changeReviewPagePort: Schema.NullOr(PortSchema).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  // Barmaja: the page's address on the phone, such as a tailnet URL, shown as a QR code.
+  changeReviewPhoneAddress: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   projectAgentBrowserAccessOverrides: Schema.Record(ProjectId, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2260,6 +2267,8 @@ export const ServerSettingsPatch = Schema.Struct({
   speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
   speechPostProcessingModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   changeReviewEnabled: Schema.optionalKey(Schema.Boolean),
+  changeReviewPagePort: Schema.optionalKey(Schema.NullOr(PortSchema)),
+  changeReviewPhoneAddress: Schema.optionalKey(Schema.String),
   projectAgentBrowserAccessOverrides: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)),
   ),

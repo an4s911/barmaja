@@ -54,6 +54,7 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
+import * as ChangeReviewPage from "./changeReview/ChangeReviewPage.ts";
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
@@ -917,6 +918,15 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
     if (Option.isNone(url)) {
       return HttpServerResponse.text("Bad Request", { status: 400 });
+    }
+
+    // Barmaja: the change review page's own port shows nothing but the review.
+    if (
+      ChangeReviewPage.isPageRequest(request) &&
+      ChangeReviewPage.isOutsidePage(url.value.pathname) &&
+      !/\.[^/]+$/.test(url.value.pathname)
+    ) {
+      return HttpServerResponse.redirect(ChangeReviewPage.PAGE_PATH, { status: 302 });
     }
 
     const config = yield* ServerConfig.ServerConfig;
