@@ -4291,7 +4291,12 @@ export const layerWsRpc = (
             ),
             Effect.filterOrElse(
               (created) => created !== null,
-              () => gitWorkflow.createWorktree(input),
+              // Barmaja: record the branch it starts from as its base, as task folders do.
+              () =>
+                gitWorkflow.createWorktree({
+                  ...input,
+                  baseRefName: input.baseRefName ?? input.refName,
+                }),
             ),
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),
