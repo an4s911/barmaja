@@ -73,6 +73,7 @@ interface SourceEntry {
   readonly name: string;
   readonly branch?: string;
   readonly worktreePath?: string;
+  readonly baseRef?: string;
   readonly cwd: string;
   readonly diffHash: string;
   readonly counts: {
@@ -213,6 +214,7 @@ const make = Effect.gen(function* () {
     name: source.name,
     ...(source.branch === undefined ? {} : { branch: source.branch }),
     ...(source.worktreePath === undefined ? {} : { worktreePath: source.worktreePath }),
+    ...(source.baseRef === undefined ? {} : { baseRef: source.baseRef }),
     cwd: source.cwd,
     diffHash,
     counts: {
@@ -454,6 +456,7 @@ const make = Effect.gen(function* () {
       name: entry.name,
       ...(entry.branch === undefined ? {} : { branch: entry.branch }),
       ...(entry.worktreePath === undefined ? {} : { worktreePath: entry.worktreePath }),
+      ...(entry.baseRef === undefined ? {} : { baseRef: entry.baseRef }),
       ...(entry.pullRequest === undefined
         ? {}
         : {
@@ -899,6 +902,7 @@ const make = Effect.gen(function* () {
           name: entry.name,
           ...(entry.branch === undefined ? {} : { branch: entry.branch }),
           ...(entry.worktreePath === undefined ? {} : { worktreePath: entry.worktreePath }),
+          ...(entry.baseRef === undefined ? {} : { baseRef: entry.baseRef }),
           ...(entry.pullRequest === undefined ? {} : { pullRequestUrl: entry.pullRequest.url }),
         },
         title: derived.review.source === "none" ? null : derived.review.title,

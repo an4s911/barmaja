@@ -163,6 +163,8 @@ export const ChangeReviewSource = Schema.Struct({
   name: TrimmedNonEmptyString,
   branch: Schema.optionalKey(TrimmedNonEmptyString),
   worktreePath: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The branch its changes are compared with; unset for the main branch's unpushed work and PRs. */
+  baseRef: Schema.optionalKey(TrimmedNonEmptyString),
   pullRequest: Schema.optionalKey(
     Schema.Struct({
       ...ChangeReviewPullRequestRef.fields,
@@ -443,6 +445,7 @@ export const ChangeReviewReadResult = Schema.Struct({
     name: TrimmedNonEmptyString,
     branch: Schema.optionalKey(Schema.String),
     worktreePath: Schema.optionalKey(Schema.String),
+    baseRef: Schema.optionalKey(Schema.String),
     pullRequestUrl: Schema.optionalKey(Schema.String),
   }),
   title: Schema.NullOr(Schema.String),

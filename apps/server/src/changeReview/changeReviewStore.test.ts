@@ -9,7 +9,9 @@ import * as Path from "effect/Path";
 
 import { applyAgentSave, materializeAgentReview, type ResolvedAgentChange } from "./agentReview.ts";
 import { parseReviewDiff } from "./changeReviewDiff.ts";
-import { markUncommitted } from "./changeReviewSources.ts";
+import * as ServerConfig from "../config.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { markUncommitted, readGitSources } from "./changeReviewSources.ts";
 import {
   copyScreenshot,
   EMPTY_STORED,
@@ -180,4 +182,54 @@ describe("markUncommitted", () => {
       [false, true],
     );
   });
+});
+
+const gitLayer = GitVcsDriver.layer.pipe(
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-change-review-git-" })),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.layer(gitLayer)("change review sources", (it) => {
+  it.effect("compares a branch with the base T3 recorded for it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-change-review-git-" });
+      const git = (...args: ReadonlyArray<string>) =>
+        driver.execute({ operation: "test", cwd: root, args, timeoutMs: 10_000 });
+      const commit = (file: string) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(path.join(root, file), `${file}\n`);
+          yield* git("add", file);
+          yield* git("commit", "-m", file);
+        });
+      yield* git("init", "-b", "main");
+      yield* git("config", "user.email", "test@example.com");
+      yield* git("config", "user.name", "Test");
+      yield* git("config", "commit.gpgsign", "false");
+      yield* commit("readme.md");
+      yield* git("checkout", "-b", "work");
+      for (const index of [1, 2, 3]) yield* commit(`work-${index}.md`);
+      yield* git("checkout", "-b", "idea");
+      yield* commit("idea.md");
+      yield* git("checkout", "main");
+
+      const idea = () =>
+        readGitSources(driver, root).pipe(
+          Effect.map((sources) => sources.find((source) => source.key === "branch:idea")),
+        );
+      const unrecorded = yield* idea();
+      assert.equal(unrecorded?.baseRef, "main");
+      assert.equal(unrecorded?.files.length, 4);
+
+      yield* git("config", "branch.idea.t3-merge-base", "work");
+      const recorded = yield* idea();
+      assert.equal(recorded?.baseRef, "work");
+      assert.deepEqual(
+        recorded?.files.map((file) => file.path),
+        ["idea.md"],
+      );
+    }),
+  );
 });

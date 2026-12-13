@@ -10223,6 +10223,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     readConfigValue,
     readBranchBase,
     resolveBranchName,
+    resolveComparisonBase: resolveBaseBranchForNoUpstream,
     listRefs,
     createWorktree: Effect.fnUntraced(function* (input, options) {
       // Share a successful common-dir lookup across naming, unlock, and invalidation; retry null/errors.

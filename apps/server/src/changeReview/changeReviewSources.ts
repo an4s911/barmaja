@@ -22,6 +22,8 @@ export interface GitSourceDiff {
   readonly name: string;
   readonly branch?: string;
   readonly worktreePath?: string;
+  /** The ref its changes are compared with; unset for the main branch, which shows unpushed work. */
+  readonly baseRef?: string;
   /** Where its agents work and where its commands run. */
   readonly cwd: string;
   readonly diff: string;
@@ -189,6 +191,29 @@ const defaultBranch = Effect.fn("ChangeReview.defaultBranch")(function* (git: Gi
   return { name, compareRef: hasRemoteRef ? `${remote}/${name}` : name };
 });
 
+/**
+ * The ref a branch is compared with: the base T3 recorded for it, then its upstream, then the
+ * default branch, as the branch status and pull request flows pick it.
+ */
+const branchBase = Effect.fn("ChangeReview.branchBase")(function* (
+  git: Git,
+  cwd: string,
+  branch: string | null,
+  main: { readonly compareRef: string } | null,
+) {
+  const resolved =
+    branch === null
+      ? null
+      : yield* git.resolveComparisonBase(cwd, branch).pipe(Effect.orElseSucceed(() => null));
+  if (resolved !== null) {
+    return {
+      ref: resolved.comparisonRef,
+      name: resolved.baseRef.replace(/^refs\/(?:heads|remotes)\//, ""),
+    };
+  }
+  return main === null ? null : { ref: main.compareRef, name: main.compareRef };
+});
+
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 /** Where `cwd`'s changes belong: the main branch, its branch, or its detached worktree. */
@@ -246,9 +271,10 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
   for (const worktree of worktrees) {
     if (worktree.branch !== null) checkedOut.add(worktree.branch);
     if (main !== null && worktree.branch === main.name) continue;
-    const compareRef = main?.compareRef ?? "HEAD";
+    const compared = yield* branchBase(git, worktree.path, worktree.branch, main);
     const base =
-      (yield* run(git, worktree.path, ["merge-base", "HEAD", compareRef]))?.trim() || "HEAD";
+      (yield* run(git, worktree.path, ["merge-base", "HEAD", compared?.ref ?? "HEAD"]))?.trim() ||
+      "HEAD";
     const read = yield* readSource(git, { cwd: worktree.path, base });
     if (read.files.length === 0) continue;
     sources.push({
@@ -259,6 +285,7 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
       kind: "branch",
       name: worktree.branch ?? baseName(worktree.path),
       ...(worktree.branch === null ? {} : { branch: worktree.branch }),
+      ...(compared === null ? {} : { baseRef: compared.name }),
       worktreePath: worktree.path,
       cwd: worktree.path,
       ...read,
@@ -277,7 +304,12 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
       .filter((branch) => branch.length > 0 && !checkedOut.has(branch) && branch !== main.name)
       .slice(0, MAX_BRANCHES);
     for (const branch of unmerged ?? []) {
-      const base = (yield* run(git, root, ["merge-base", branch, main.compareRef]))?.trim();
+      const compared = yield* branchBase(git, root, branch, main);
+      const base = (yield* run(git, root, [
+        "merge-base",
+        branch,
+        compared?.ref ?? main.compareRef,
+      ]))?.trim();
       if (!base) continue;
       const read = yield* readSource(git, { cwd: root, base, ref: branch });
       if (read.files.length === 0) continue;
@@ -286,6 +318,7 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
         kind: "branch",
         name: branch,
         branch,
+        ...(compared === null ? {} : { baseRef: compared.name }),
         cwd: root,
         ...read,
       });

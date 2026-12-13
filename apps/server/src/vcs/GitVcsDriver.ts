@@ -512,6 +512,14 @@ export class GitVcsDriver extends Context.Service<
       cwd: string,
       refName: string,
     ) => Effect.Effect<string | null, GitCommandError>;
+    /** Barmaja: the branch `branch` is compared with, as the branch status and PR flows pick it. */
+    readonly resolveComparisonBase: (
+      cwd: string,
+      branch: string,
+    ) => Effect.Effect<
+      { readonly baseRef: string; readonly comparisonRef: string } | null,
+      GitCommandError
+    >;
     readonly listRefs: (
       input: VcsListRefsInput,
     ) => Effect.Effect<VcsListRefsResult, GitCommandError>;

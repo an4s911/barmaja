@@ -484,9 +484,14 @@ function FlowHeader({
         </Button>
         <Tooltip>
           <TooltipTrigger
-            render={<span className="min-w-0 flex-1 truncate text-sm font-semibold" tabIndex={0} />}
+            render={<span className="flex min-w-0 flex-1 items-baseline gap-2" tabIndex={0} />}
           >
-            {title}
+            <span className="min-w-0 truncate text-sm font-semibold">{title}</span>
+            {source && source.name !== title ? (
+              <span className="min-w-0 max-w-[40%] shrink-0 truncate font-mono text-xs text-muted-foreground">
+                {source.name}
+              </span>
+            ) : null}
           </TooltipTrigger>
           <TooltipPopup side="bottom" align="start">
             <span className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -496,6 +501,14 @@ function FlowHeader({
                     <T>Changes in</T>
                   </span>
                   <span className="font-mono">{source.name}</span>
+                </>
+              ) : null}
+              {source?.baseRef ? (
+                <>
+                  <span className="text-muted-foreground">
+                    <T>Compared with</T>
+                  </span>
+                  <span className="font-mono">{source.baseRef}</span>
                 </>
               ) : null}
               {totals ? (
