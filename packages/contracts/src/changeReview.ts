@@ -350,7 +350,7 @@ const AgentScreenshot = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
 export const ChangeReviewAgentPart = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
     description:
-      'What this part changed, said as a change, like "Worktree reviews read their base from git config"; never a topic like "Tests".',
+      'What this part changed, said as a change, like "«Checkout» is now a green «Pay now»"; never a topic like "Button markup".',
   }),
   before: AgentText(2000),
   after: AgentText(2000),
@@ -397,7 +397,12 @@ const AgentSourceKey = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 /** What an agent saves: new changes, or replacements by `id`, to its own source or a named one. */
 export const ChangeReviewSaveInput = Schema.Struct({
   source: Schema.optional(AgentSourceKey),
-  title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(400))),
+  title: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
+      description:
+        'What the whole review changes, like "Cart takes coupons and checkout says «Pay now»"; never a branch name like "feat/cart vs main".',
+    }),
+  ),
   changes: Schema.Array(ChangeReviewAgentChange).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(20),
