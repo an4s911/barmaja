@@ -44,6 +44,8 @@ Good to know:
 
 - When no agent saved a review, **Generate review** sends a short message to the thread you have open, asking its agent to write the review with the change-review tools. Agents can read any source's review with `t3_change_review_read` and save to it with `t3_change_review_save`.
 - When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Update review** asks the open thread's agent to bring it up to date. Saved changes whose code is gone are hidden.
+- After you merge an upstream release locally, **not pushed yet** shows only your conflict fixes and your own commits, not all of upstream. Barmaja treats a merged-in commit as upstream when another remote than the main one (such as `upstream`) has it.
+- A very large diff is cut and marked as cut, and every changed file is still listed.
 - Agents keep review text short: titles up to 80 characters, other text up to 140.
 - Reviews, your progress and approvals are stored per project on the server, so they show on every device.
 - While change review is off, agents do not see the change-review tools.

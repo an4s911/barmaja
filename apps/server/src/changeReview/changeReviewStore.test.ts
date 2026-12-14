@@ -264,4 +264,55 @@ it.layer(gitLayer)("change review sources", (it) => {
       assert.deepEqual(yield* files("on-remote"), ["on-remote.md"]);
     }),
   );
+
+  it.effect("leaves a merged upstream out of the main branch's unpushed work", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-change-review-git-" });
+      const git = (...args: ReadonlyArray<string>) =>
+        driver.execute({
+          operation: "test",
+          cwd: root,
+          args,
+          timeoutMs: 10_000,
+          allowNonZeroExit: true,
+        });
+      const commit = (file: string, text = `${file}\n`) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(path.join(root, file), text);
+          yield* git("add", file);
+          yield* git("commit", "-m", file);
+        });
+      yield* git("init", "-b", "main");
+      yield* git("config", "user.email", "test@example.com");
+      yield* git("config", "user.name", "Test");
+      yield* git("config", "commit.gpgsign", "false");
+      yield* commit("shared.md", "base\n");
+      for (const remote of ["origin", "upstream"]) {
+        const dir = yield* fs.makeTempDirectoryScoped({
+          prefix: `t3code-change-review-${remote}-`,
+        });
+        yield* git("init", "--bare", dir);
+        yield* git("remote", "add", remote, dir);
+      }
+      yield* git("push", "origin", "main");
+      yield* git("checkout", "-b", "nightly");
+      yield* commit("upstream.md");
+      yield* commit("shared.md", "upstream\n");
+      yield* git("push", "upstream", "nightly");
+      yield* git("checkout", "main");
+      yield* commit("own.md");
+      yield* commit("shared.md", "ours\n");
+      yield* git("merge", "nightly");
+      yield* commit("shared.md", "ours and upstream\n");
+
+      const main = (yield* readGitSources(driver, root)).find((source) => source.key === "main");
+      assert.deepEqual(
+        main?.files.map((file) => file.path),
+        ["own.md", "shared.md"],
+      );
+    }),
+  );
 });
