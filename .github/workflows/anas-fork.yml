@@ -133,9 +133,7 @@ jobs:
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
 
-      # Make this check blocking once it passes on anas.
-      - name: Check (report-only)
-        continue-on-error: true
+      - name: Check
         run: vp run check
 
       - name: Build
