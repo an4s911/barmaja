@@ -17,6 +17,7 @@ import {
   FolderGit2Icon,
   GitBranchIcon,
   ListChecksIcon,
+  MessageSquareIcon,
   RefreshCwIcon,
   UploadIcon,
   XIcon,
@@ -340,6 +341,7 @@ function SourceRow({
               <span className="text-destructive-foreground">−{source.deletions}</span>
             </span>
             <ReviewBadge source={source} />
+            {source.comments ? <CommentCount count={source.comments} /> : null}
           </span>
         </span>
       </button>
@@ -386,6 +388,25 @@ function ReviewBadge({ source }: { source: ChangeReviewSource }) {
         </span>
       ) : null}
     </>
+  );
+}
+
+function CommentCount({ count }: { count: number }) {
+  const gt = useGT();
+  return (
+    <span className="inline-flex items-center gap-1 tabular-nums">
+      <MessageSquareIcon aria-hidden className="size-3" />
+      <span aria-hidden>{count}</span>
+      <span className="sr-only">
+        {gt`${plural(
+          { count },
+          {
+            one: part`${{ count }} comment`,
+            other: part`${{ count }} comments`,
+          },
+        )}`}
+      </span>
+    </span>
   );
 }
 
