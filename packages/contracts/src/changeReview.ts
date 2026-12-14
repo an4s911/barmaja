@@ -181,6 +181,8 @@ export const ChangeReviewSource = Schema.Struct({
   /** Steps a reviewer walks, and how many of them are not viewed yet. */
   steps: NonNegativeInt,
   unviewed: NonNegativeInt,
+  /** Barmaja: how many of its steps carry a reviewer comment; unset for none. */
+  comments: Schema.optionalKey(PositiveInt),
   approved: Schema.Boolean,
   /** The thread whose agent last saved this source's review. */
   savedBy: Schema.optionalKey(ThreadId),

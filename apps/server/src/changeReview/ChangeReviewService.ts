@@ -24,6 +24,7 @@ import {
   type ThreadId,
   changeReviewPullRequestKey,
   changeReviewStepKeys,
+  MINOR_CHANGE_REVIEW_STEP_ID,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -397,6 +398,17 @@ const make = Effect.gen(function* () {
     entry.truncated = parsed.truncated;
   });
 
+  /** Comments the review shows: one per main change, plus one for the minor-changes step. */
+  const commentedSteps = (
+    changes: ChangeReview["changes"],
+    comments: Readonly<Record<string, string>>,
+  ) => {
+    const ids = new Set(changes.filter((change) => change.kind !== "minor").map(({ id }) => id));
+    if (changes.some((change) => change.kind === "minor")) ids.add(MINOR_CHANGE_REVIEW_STEP_ID);
+    return Object.entries(comments).filter(([id, text]) => ids.has(id) && text.trim().length > 0)
+      .length;
+  };
+
   /** The review shown for a source: the newer of the agents' saved one and the generated one. */
   const deriveReview = (
     projectId: ProjectId,
@@ -450,6 +462,7 @@ const make = Effect.gen(function* () {
     }
     const progress = own.progress[review.diffHash] ?? EMPTY_CHANGE_REVIEW_PROGRESS;
     const steps = changeReviewStepKeys(review.changes);
+    const comments = commentedSteps(review.changes, progress.comments);
     const source: ChangeReviewSource = {
       key: entry.key,
       kind: entry.kind,
@@ -473,6 +486,7 @@ const make = Effect.gen(function* () {
       review: review.source === "agent" ? "agent" : review.source === "none" ? "none" : "generated",
       steps: steps.length,
       unviewed: steps.filter((key) => !progress.viewed.includes(key)).length,
+      ...(comments > 0 ? { comments } : {}),
       approved: own.approvedDiffHash === entry.diffHash,
       ...(agent?.savedBy === undefined ? {} : { savedBy: agent.savedBy }),
       ...(review.outdated ? { outdated: true } : {}),
