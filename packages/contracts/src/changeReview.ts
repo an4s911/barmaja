@@ -443,6 +443,20 @@ export const ChangeReviewSetRequestThreadToolResult = Schema.Struct({
 export type ChangeReviewSetRequestThreadToolResult =
   typeof ChangeReviewSetRequestThreadToolResult.Type;
 
+/** An agent adds a pull request to its project's change review, or takes it out. */
+export const ChangeReviewAddPullRequestToolInput = Schema.Struct({
+  pullRequest: ChangeReviewPullRequestRef,
+  remove: Schema.optionalKey(Schema.Boolean),
+});
+export type ChangeReviewAddPullRequestToolInput = typeof ChangeReviewAddPullRequestToolInput.Type;
+
+export const ChangeReviewAddPullRequestToolResult = Schema.Struct({
+  /** The pull request's source key, for t3_change_review_read and t3_change_review_save. */
+  source: TrimmedNonEmptyString,
+  inChangeReview: Schema.Boolean,
+});
+export type ChangeReviewAddPullRequestToolResult = typeof ChangeReviewAddPullRequestToolResult.Type;
+
 export const ChangeReviewReadInput = Schema.Struct({
   source: Schema.optional(AgentSourceKey),
 });

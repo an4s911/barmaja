@@ -1,4 +1,6 @@
 import {
+  ChangeReviewAddPullRequestToolInput,
+  ChangeReviewAddPullRequestToolResult,
   ChangeReviewReadInput,
   ChangeReviewReadResult,
   ChangeReviewSaveInput,
@@ -60,6 +62,17 @@ export const ChangeReviewToolkit = Toolkit.make(
       "Choose the thread that gets a project's change review requests (Request changes, write or update the review) when the user reviews with no thread open, such as on the standalone review page. `project` is the project's id or name; leave it out for your own project. `thread` defaults to your own thread; send null to clear it, so requests go back to the thread that saved the review.",
     parameters: ChangeReviewSetRequestThreadToolInput,
     success: ChangeReviewSetRequestThreadToolResult,
+  })
+    .annotate(Tool.Destructive, false)
+    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileChangeReviewOff),
+  Tool.make("t3_change_review_add_pull_request", {
+    failure: OrchestratorMcpFailure,
+    failureMode: "return",
+    dependencies,
+    description:
+      "Add a pull request to your project's change review, so the user can review it there; `remove: true` takes it out again. Leave `host` out for this project's host. Not for linking a pull request to a thread.",
+    parameters: ChangeReviewAddPullRequestToolInput,
+    success: ChangeReviewAddPullRequestToolResult,
   })
     .annotate(Tool.Destructive, false)
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileChangeReviewOff),

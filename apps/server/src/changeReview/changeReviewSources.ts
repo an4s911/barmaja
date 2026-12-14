@@ -54,6 +54,70 @@ const run = (git: Git, cwd: string, args: ReadonlyArray<string>, allowNonZeroExi
       Effect.orElseSucceed(() => null),
     );
 
+/** A diff that stops at the cap: cut at the last whole file, with `cut` set, instead of failing. */
+const runDiff = (git: Git, cwd: string, args: ReadonlyArray<string>) =>
+  git
+    .execute({
+      operation: "ChangeReview.sources",
+      cwd,
+      args,
+      maxOutputBytes: MAX_DIFF_BYTES,
+      appendTruncationMarker: true,
+      stopAtOutputLimit: true,
+      timeoutMs: 30_000,
+    })
+    .pipe(
+      Effect.map((result) => {
+        if (result.exitCode !== 0) return { diff: "", cut: false };
+        if (!result.stdoutTruncated) return { diff: result.stdout, cut: false };
+        const lastFile = result.stdout.lastIndexOf("\ndiff --git ");
+        return { diff: lastFile < 0 ? "" : result.stdout.slice(0, lastFile + 1), cut: true };
+      }),
+      Effect.orElseSucceed(() => ({ diff: "", cut: false })),
+    );
+
+const NAME_STATUS: Record<string, ChangeReviewFile["status"]> = {
+  A: "added",
+  D: "deleted",
+  R: "renamed",
+};
+
+/** The files a cut diff left out, listed with their line counts and no hunks. */
+const filesLeftOut = Effect.fn("ChangeReview.filesLeftOut")(function* (
+  git: Git,
+  cwd: string,
+  range: ReadonlyArray<string>,
+  shown: ReadonlyArray<ChangeReviewFile>,
+) {
+  const listArgs = ["diff", "--no-ext-diff", "--find-renames", "-z"];
+  const statuses = (yield* run(git, cwd, [...listArgs, "--name-status", ...range]))?.split("\0");
+  const counts = (yield* run(git, cwd, [...listArgs, "--numstat", ...range]))?.split("\0");
+  if (statuses === undefined || counts === undefined) return [];
+  const lineCounts = new Map<string, { additions: number; deletions: number }>();
+  for (let index = 0; index < counts.length; index++) {
+    const [added = "-", deleted = "-", path = ""] = counts[index]!.split("\t");
+    const entry = { additions: Number(added) || 0, deletions: Number(deleted) || 0 };
+    // A rename lists its counts with an empty path, then the old and new paths.
+    lineCounts.set(path === "" ? (counts[(index += 2)] ?? "") : path, entry);
+  }
+  const shownPaths = new Set(shown.map((file) => file.path));
+  const files: Array<ChangeReviewFile> = [];
+  for (let index = 0; index < statuses.length - 1;) {
+    const code = statuses[index++]!.charAt(0);
+    const previousPath = code === "R" || code === "C" ? statuses[index++] : undefined;
+    const path = statuses[index++] ?? "";
+    if (path === "" || shownPaths.has(path)) continue;
+    files.push({
+      path,
+      ...(code === "R" && previousPath !== undefined ? { previousPath } : {}),
+      status: NAME_STATUS[code] ?? (code === "C" ? "added" : "modified"),
+      ...(lineCounts.get(path) ?? { additions: 0, deletions: 0 }),
+      hunks: [],
+    });
+  }
+  return files;
+});
+
 export function parseWorktrees(porcelain: string): Array<Worktree> {
   const worktrees: Array<Worktree> = [];
   for (const block of porcelain.split("\n\n")) {
@@ -143,23 +207,30 @@ const readSource = Effect.fn("ChangeReview.readSource")(function* (
     readonly ref?: string;
   },
 ) {
-  const committed =
-    input.ref === undefined
-      ? ((yield* run(git, input.cwd, [...diffArgs, input.base])) ?? "")
-      : ((yield* run(git, input.cwd, [...diffArgs, input.base, input.ref])) ?? "");
+  const range = input.ref === undefined ? [input.base] : [input.base, input.ref];
+  const committed = yield* runDiff(git, input.cwd, [...diffArgs, ...range]);
+  const withLeftOut = (files: ReadonlyArray<ChangeReviewFile>) =>
+    committed.cut
+      ? filesLeftOut(git, input.cwd, range, files).pipe(Effect.map((rest) => [...files, ...rest]))
+      : Effect.succeed([...files]);
   if (input.ref !== undefined) {
-    const parsed = parseReviewDiff({ diff: committed });
-    return { diff: committed, ...parsed, uncommitted: false };
+    const parsed = parseReviewDiff({ diff: committed.diff });
+    return {
+      diff: committed.diff,
+      files: yield* withLeftOut(parsed.files),
+      truncated: parsed.truncated || committed.cut,
+      uncommitted: false,
+    };
   }
   const untracked = yield* untrackedDiff(git, input.cwd);
-  const working = (yield* run(git, input.cwd, [...diffArgs, "HEAD"])) ?? "";
-  const diff = committed + untracked;
+  const working = (yield* runDiff(git, input.cwd, [...diffArgs, "HEAD"])).diff;
+  const diff = committed.diff + untracked;
   const parsed = parseReviewDiff({ diff });
   const pending = parseReviewDiff({ diff: working + untracked });
   return {
     diff,
-    files: markUncommitted(parsed.files, pending.files),
-    truncated: parsed.truncated,
+    files: yield* withLeftOut(markUncommitted(parsed.files, pending.files)),
+    truncated: parsed.truncated || committed.cut,
     uncommitted: pending.files.length > 0,
   };
 });
@@ -188,7 +259,54 @@ const defaultBranch = Effect.fn("ChangeReview.defaultBranch")(function* (git: Gi
   const hasRemoteRef =
     remoteRef !== null &&
     (yield* run(git, root, ["rev-parse", "--verify", "--quiet", remoteRef])) !== null;
-  return { name, compareRef: hasRemoteRef ? `${remote}/${name}` : name };
+  return { name, remote, compareRef: hasRemoteRef ? `${remote}/${name}` : name };
+});
+
+/**
+ * Barmaja syncs upstream with a local merge, which puts all of upstream in the main branch's
+ * unpushed work. When an unpushed merge brought in a commit another remote has, compare with a
+ * clean merge of the base and the newest such commit: only conflict fixes and the fork's own
+ * commits remain.
+ */
+const leaveOutMergedUpstream = Effect.fn("ChangeReview.leaveOutMergedUpstream")(function* (
+  git: Git,
+  cwd: string,
+  ref: string,
+  base: string,
+  primaryRemote: string | null,
+) {
+  if (base === ref || base === EMPTY_TREE || primaryRemote === null) return base;
+  const others = (yield* run(git, cwd, ["remote"]))
+    ?.split("\n")
+    .filter((remote) => remote.length > 0 && remote !== primaryRemote)
+    .map((remote) => `refs/remotes/${remote}/`);
+  if (others === undefined || others.length === 0) return base;
+  const merges =
+    (yield* run(git, cwd, ["rev-list", "--merges", "--parents", ref, "--not", "--remotes"])) ?? "";
+  for (const line of merges.split("\n")) {
+    for (const parent of line.split(" ").slice(2)) {
+      const elsewhere = yield* run(git, cwd, [
+        "for-each-ref",
+        "--count=1",
+        "--format=%(refname)",
+        "--contains",
+        parent,
+        ...others,
+      ]);
+      if (!elsewhere?.trim()) continue;
+      // Exits 1 when the merge conflicts; the tree then keeps the conflict markers.
+      const tree = (yield* run(
+        git,
+        cwd,
+        ["merge-tree", "--write-tree", "--no-messages", base, parent],
+        true,
+      ))
+        ?.split("\n", 1)[0]
+        ?.trim();
+      return tree && /^[0-9a-f]{40,64}$/.test(tree) ? tree : base;
+    }
+  }
+  return base;
 });
 
 /**
@@ -277,7 +395,13 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
   if (main !== null) {
     const cwd = mainCheckout?.path ?? root;
     const ref = mainCheckout === undefined ? main.name : "HEAD";
-    const base = yield* unpushedBase(git, cwd, ref);
+    const base = yield* leaveOutMergedUpstream(
+      git,
+      cwd,
+      ref,
+      yield* unpushedBase(git, cwd, ref),
+      main.remote,
+    );
     const read = yield* readSource(git, {
       cwd,
       base,

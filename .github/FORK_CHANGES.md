@@ -34,7 +34,7 @@ Agents write the review as they work: after each turn that changed files, the ag
 
 On each change you can leave a comment or request a change. **Finish** shows what you left. **Request changes** queues one message to the thread you have open, naming the changes it is about. **Approve** only marks those changes done and sends nothing; **Remove approval** undoes it. Agents can use `t3_change_review_read` to check whether the current diff is approved and whether the review is outdated. Approval does not authorize a push.
 
-To review a pull request, click **Add to change review** in its header, or the checklist icon on its row in a thread's linked items. Click **In change review** to take it out again.
+To review a pull request, click **Add to change review** in its header, or the checklist icon on its row in a thread's linked items. Click **In change review** to take it out again. You can also ask an agent to add a pull request to the change review or take it out (`t3_change_review_add_pull_request`).
 
 To review from a phone, open the standalone page at `/review`: it shows only Change review, with a project picker. To reach it from a phone, set **Change review page port** in Settings → Threads (for example `3774`). On that port every other page redirects to `/review`. Then map a tailnet address to the port with `tailscale serve --bg --https=8444 http://127.0.0.1:3774` and enter that address as **Change review phone address**. The panel then shows an **Open on phone** button with a QR code of the address. The phone signs in once, like any new browser. The page always follows the device's light or dark mode, and works only while Barmaja runs.
 
@@ -44,6 +44,8 @@ Good to know:
 
 - When no agent saved a review, **Generate review** sends a short message to the thread you have open, asking its agent to write the review with the change-review tools. Agents can read any source's review with `t3_change_review_read` and save to it with `t3_change_review_save`.
 - When the code changes after a review was saved, the review is marked outdated: edits it does not describe are listed by file at the end, and **Update review** asks the open thread's agent to bring it up to date. Saved changes whose code is gone are hidden.
+- After you merge an upstream release locally, **not pushed yet** shows only your conflict fixes and your own commits, not all of upstream. Barmaja treats a merged-in commit as upstream when another remote than the main one (such as `upstream`) has it.
+- A very large diff is cut and marked as cut, and every changed file is still listed.
 - Agents keep review text short: titles up to 80 characters, other text up to 140.
 - Reviews, your progress and approvals are stored per project on the server, so they show on every device.
 - While change review is off, agents do not see the change-review tools.
