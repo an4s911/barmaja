@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="https://github.com/an4s911/t3code"><img src="/branding/barmaja-icon-512.png" alt="Barmaja" width="112" height="112"></a>
+  <a href="https://github.com/an4s911/barmaja"><img src="/branding/barmaja-icon-512.png" alt="Barmaja" width="112" height="112"></a>
 </p>
 
 <h1 align="center">
-  <a href="https://github.com/an4s911/t3code">
+  <a href="https://github.com/an4s911/barmaja">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="/branding/barmaja-wordmark-white.svg">
       <img src="/branding/barmaja-wordmark-black.svg" alt="Barmaja" height="48">
@@ -18,7 +18,7 @@
 ## What this fork is
 
 - The `anas` branch is upstream's nightly plus a few personal changes.
-- Every 2 hours it merges in the newest upstream nightly and publishes a Linux AppImage under [Releases](https://github.com/an4s911/t3code/releases). Releases are versioned `<upstream nightly>.anas.<n>`.
+- Every 2 hours it merges in the newest upstream nightly and publishes a Linux AppImage under [Releases](https://github.com/an4s911/barmaja/releases). Releases are versioned `<upstream nightly>.anas.<n>`.
 - `main` mirrors upstream unchanged.
 
 See [what's different from upstream](FORK_CHANGES.md) for every feature and branding change.

@@ -7,7 +7,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 const POLL_MS = 30 * 60 * 1000;
 
 function conflictIssuesUrl(): string {
-  const repository = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() || "an4s911/t3code";
+  const repository = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() || "an4s911/barmaja";
   return `https://api.github.com/repos/${repository}/issues?labels=sync-conflict&state=open&per_page=1`;
 }
 

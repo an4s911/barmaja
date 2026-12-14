@@ -11,7 +11,7 @@ set -euo pipefail
 version="$1"
 head="$2"
 base="v${version%.anas.*}"
-repo="${GITHUB_REPOSITORY:-an4s911/t3code}"
+repo="${GITHUB_REPOSITORY:-an4s911/barmaja}"
 
 prev="$(git tag -l 'v*.anas.*' | grep -vxF "v$version" | sort -V | tail -1 || true)"
 prev_base="${prev%.anas.*}"

@@ -75,7 +75,7 @@ Remove the line, or set it to `false`, to turn it off again.
 ## Releases and updates
 
 - Versions are the upstream nightly plus a suffix: `<upstream nightly>.anas.<n>`, for example `0.1.16-nightly.20261209.5954.anas.3`. These still count as nightly builds.
-- The in-app updater reads this repo's [Releases](https://github.com/an4s911/t3code/releases) instead of upstream's.
+- The in-app updater reads [Barmaja releases](https://github.com/an4s911/barmaja/releases). The sync warning and release notes default to the renamed repository, `an4s911/barmaja`.
 - T3 Connect uses upstream's public production settings, so sign-in and remote access work as upstream.
 - Only a Linux x64 AppImage is built. There are no macOS, Windows, mobile, CLI (npm), or hosted web builds.
 

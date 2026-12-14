@@ -1,6 +1,6 @@
 # T3 Code
 
-> **This is Barmaja, an unofficial personal fork of T3 Code** ([an4s911/t3code](https://github.com/an4s911/t3code), branch `anas`). Everything below is upstream T3 Code's guidance and still applies. Fork-specific rules for commits, release notes, and branding are in [.github/FORK_AGENTS.md](.github/FORK_AGENTS.md); read them before committing.
+> **This is Barmaja, an unofficial personal fork of T3 Code** ([an4s911/barmaja](https://github.com/an4s911/barmaja), branch `anas`). Everything below is upstream T3 Code's guidance and still applies. Fork-specific rules for commits, release notes, and branding are in [.github/FORK_AGENTS.md](.github/FORK_AGENTS.md); read them before committing.
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
 
