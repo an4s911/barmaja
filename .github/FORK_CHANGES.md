@@ -81,7 +81,7 @@ Remove the line, or set it to `false`, to turn it off again.
 
 ## Automation
 
-- [`.github/workflows/anas-fork.yml`](workflows/anas-fork.yml) runs every hour. When upstream publishes a new nightly, it merges it into `anas` and pushes. A merge conflict opens a `sync-conflict` issue instead.
+- [`.github/workflows/anas-fork.yml`](workflows/anas-fork.yml) runs every hour. When upstream publishes a new nightly, it merges it into `anas` and pushes. The sync uses a full checkout so Git has the file history it needs for the merge. Only merge conflicts open a `sync-conflict` issue.
 - On pushes to `anas`, the workflow runs upstream’s `vp run check`. A failed check blocks the release.
 - Once the check passes, the workflow builds the AppImage and publishes the next `.anas.<n>` release, which closes any open conflict issue.
 - Upstream's own workflows are disabled in this repo.
