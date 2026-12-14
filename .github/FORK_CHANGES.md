@@ -80,6 +80,7 @@ Remove the line, or set it to `false`, to turn it off again.
 ## Automation
 
 - [`.github/workflows/anas-fork.yml`](workflows/anas-fork.yml) runs every hour. When upstream publishes a new nightly, it merges it into `anas` and pushes. A merge conflict opens a `sync-conflict` issue instead.
+- Before building, the workflow runs upstream’s `vp run check`. Failures appear in GitHub Actions and do not block publication.
 - Every push to `anas` builds the AppImage and publishes the next `.anas.<n>` release, which closes any open conflict issue.
 - Upstream's own workflows are disabled in this repo.
 
