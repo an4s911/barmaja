@@ -35,13 +35,10 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          # Sparse checkout makes Git fetch missing merge inputs from the fork, which may not have them.
           ref: anas
           fetch-depth: 0
           token: ${{ secrets.SYNC_TOKEN }}
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
 
       - name: Merge the newest upstream nightly
         env:
@@ -65,6 +62,10 @@ jobs:
             git push origin anas
             echo "Merged $latest and pushed; the push starts the build."
             exit 0
+          fi
+          if ! git rev-parse --verify --quiet MERGE_HEAD >/dev/null || [[ -z "$(git ls-files -u)" ]]; then
+            echo "::error::Could not merge $latest. Git reported no merge conflicts. See the Git error above."
+            exit 1
           fi
           git merge --abort
 
