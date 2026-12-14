@@ -1,6 +1,6 @@
 name: Fork sync and release
 
-# Personal fork automation (an4s911/t3code, branch `anas`).
+# Personal fork automation (an4s911/barmaja, branch `anas`).
 # - sync: every hour, merges the newest upstream nightly tag into `anas` and
 #   pushes it with SYNC_TOKEN (a PAT, because GITHUB_TOKEN cannot push upstream's
 #   workflow files). Merging keeps fork commits and their signatures untouched.
@@ -29,7 +29,7 @@ env:
 
 jobs:
   sync:
-    if: github.event_name != 'push' && github.repository == 'an4s911/t3code'
+    if: github.event_name != 'push' && github.repository == 'an4s911/barmaja'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -89,7 +89,7 @@ jobs:
           exit 1
 
   build:
-    if: github.event_name == 'push' && github.repository == 'an4s911/t3code'
+    if: github.event_name == 'push' && github.repository == 'an4s911/barmaja'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
