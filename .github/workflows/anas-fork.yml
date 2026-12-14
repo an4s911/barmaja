@@ -115,8 +115,6 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
-          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 
       - name: Install Linux build libraries
         run: |
@@ -131,6 +129,14 @@ jobs:
 
       - name: Load public T3 Connect config
         run: grep -E '^T3CODE_(CLERK_PUBLISHABLE_KEY|CLERK_JWT_TEMPLATE|CLERK_CLI_OAUTH_CLIENT_ID|RELAY_URL)=' .env.example >> "$GITHUB_ENV"
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      # Make this check blocking once it passes on anas.
+      - name: Check (report-only)
+        continue-on-error: true
+        run: vp run check
 
       - name: Build
         env:
