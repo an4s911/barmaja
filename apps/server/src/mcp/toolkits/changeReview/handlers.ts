@@ -1,7 +1,8 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { changeReviewPullRequestKey, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as ChangeReviewService from "../../../changeReview/ChangeReviewService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ChangeReviewToolkit } from "./tools.ts";
@@ -43,6 +44,22 @@ export const layer = McpToolAccess.toLayer(ChangeReviewToolkit, {
       return yield* service
         .setRequestThreadFor({ threadId, input })
         .pipe(Effect.mapError(asToolFailure));
+    }),
+  ),
+  t3_change_review_add_pull_request: McpToolAccess.actsAsCaller(({ pullRequest, remove }) =>
+    Effect.gen(function* () {
+      const threadId = yield* callingThread;
+      const shell = yield* (yield* ThreadManagementService.ThreadManagementService)
+        .getThreadShell(threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell === null)
+        return yield* asToolFailure({ message: "This thread could not be found." });
+      const service = yield* ChangeReviewService.ChangeReviewService;
+      const input = { projectId: shell.projectId, pullRequest };
+      yield* (
+        remove === true ? service.removePullRequest(input) : service.addPullRequest(input)
+      ).pipe(Effect.mapError(asToolFailure));
+      return { source: changeReviewPullRequestKey(pullRequest), inChangeReview: remove !== true };
     }),
   ),
   t3_change_review_read: McpToolAccess.actsAsCaller((input) =>

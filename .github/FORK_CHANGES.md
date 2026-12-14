@@ -34,7 +34,7 @@ Agents write the review as they work: after each turn that changed files, the ag
 
 On each change you can leave a comment or request a change. **Finish** shows what you left. **Request changes** queues one message to the thread you have open, naming the changes it is about. **Approve** only marks those changes done and sends nothing; **Remove approval** undoes it. Agents can use `t3_change_review_read` to check whether the current diff is approved and whether the review is outdated. Approval does not authorize a push.
 
-To review a pull request, click **Add to change review** in its header, or the checklist icon on its row in a thread's linked items. Click **In change review** to take it out again.
+To review a pull request, click **Add to change review** in its header, or the checklist icon on its row in a thread's linked items. Click **In change review** to take it out again. You can also ask an agent to add a pull request to the change review or take it out (`t3_change_review_add_pull_request`).
 
 To review from a phone, open the standalone page at `/review`: it shows only Change review, with a project picker. To reach it from a phone, set **Change review page port** in Settings → Threads (for example `3774`). On that port every other page redirects to `/review`. Then map a tailnet address to the port with `tailscale serve --bg --https=8444 http://127.0.0.1:3774` and enter that address as **Change review phone address**. The panel then shows an **Open on phone** button with a QR code of the address. The phone signs in once, like any new browser. The page always follows the device's light or dark mode, and works only while Barmaja runs.
 
