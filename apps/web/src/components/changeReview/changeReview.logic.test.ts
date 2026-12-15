@@ -1,8 +1,7 @@
-import { type ChangeReview, type ChangeReviewSource, ProjectId } from "@t3tools/contracts";
+import { type ChangeReview, ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildChangeRequestMessage,
   currentPosition,
   EMPTY_CHANGE_REVIEW_SESSION,
   FINISH_POSITION,
@@ -141,22 +140,6 @@ describe("splitMarkedText", () => {
   });
 });
 
-const source: ChangeReviewSource = {
-  key: "branch:feature/yearly",
-  kind: "branch",
-  name: "feature/yearly",
-  branch: "feature/yearly",
-  worktreePath: "/work/yearly",
-  files: 2,
-  additions: 3,
-  deletions: 0,
-  uncommitted: false,
-  review: "agent",
-  steps: 2,
-  unviewed: 2,
-  approved: false,
-};
-
 describe("splitTerms", () => {
   it("matches whole terms in any case, longest first, and leaves the rest as text", () => {
     const owes = { term: "Owes", meaning: "who owes you money" };
@@ -170,39 +153,9 @@ describe("splitTerms", () => {
   });
 });
 
-describe("buildChangeRequestMessage", () => {
-  it("lists requests, then comments, then the overall note", () => {
-    const session = {
-      ...EMPTY_CHANGE_REVIEW_SESSION,
-      requests: { c1: " Make yearly the default. ", c2: "  " },
-      comments: { c1: "Nice.", [MINOR_STEP_ID]: "Is the new name clearer?" },
-      note: "Thanks!",
-    };
-    expect(hasFeedback(session)).toBe(true);
-    expect(buildChangeRequestMessage(review, session, source)).toBe(
-      [
-        "I reviewed the changes in branch `feature/yearly` (worktree at /work/yearly). Please update them as described below.",
-        "",
-        "## Changes to make",
-        "",
-        "### Change 1: Added yearly prices",
-        "Files: src/price.ts",
-        "Requested: Make yearly the default.",
-        "Comment: Nice.",
-        "",
-        "## Comments",
-        "Act on these only where they point to a real problem.",
-        "",
-        "### Change 3: Minor changes",
-        "Files: src/price.ts",
-        "Comment: Is the new name clearer?",
-        "",
-        "## Overall note",
-        "Thanks!",
-        "",
-        "Keep every other change as it is. When you are done, list what you changed for each item above.",
-      ].join("\n"),
-    );
+describe("hasFeedback", () => {
+  it("counts a request, a comment or a note", () => {
+    expect(hasFeedback({ ...EMPTY_CHANGE_REVIEW_SESSION, note: "Thanks!" })).toBe(true);
   });
 
   it("has no feedback for an empty session", () => {

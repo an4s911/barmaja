@@ -4892,6 +4892,9 @@ const layerWsRpc = (
           [WS_METHODS.changeReviewRefresh]: (input) => changeReviews.refresh(input),
           [WS_METHODS.changeReviewUpdateProgress]: (input) => changeReviews.updateProgress(input),
           [WS_METHODS.changeReviewApprove]: (input) => changeReviews.approve(input),
+          [WS_METHODS.changeReviewPrepareFeedback]: (input) => changeReviews.prepareFeedback(input),
+          [WS_METHODS.changeReviewMarkFeedbackSent]: (input) =>
+            changeReviews.markFeedbackSent(input),
           [WS_METHODS.changeReviewSetRequestThread]: (input) =>
             changeReviews.setRequestThread(input),
           [WS_METHODS.changeReviewAddPullRequest]: (input) => changeReviews.addPullRequest(input),

@@ -75,7 +75,6 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
-  buildChangeRequestMessage,
   buildReviewRequestMessage,
   type ChangeReviewSession,
   currentPosition,
@@ -102,7 +101,27 @@ const ReviewEnvironment = createContext<EnvironmentId | null>(null);
 
 // Steps and keystrokes land together, so one save carries a burst of them.
 const SAVE_DELAY_MS = 600;
-const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const pendingSaves = new Map<
+  string,
+  { readonly timer: ReturnType<typeof setTimeout>; readonly run: () => Promise<void> }
+>();
+const runningSaves = new Set<Promise<void>>();
+
+const runSave = (key: string) => {
+  const save = pendingSaves.get(key);
+  if (save === undefined) return Promise.resolve();
+  clearTimeout(save.timer);
+  pendingSaves.delete(key);
+  const running = save.run().finally(() => runningSaves.delete(running));
+  runningSaves.add(running);
+  return running;
+};
+
+/** Saves progress still waiting out its delay, so Send feedback reads what was just typed. */
+export async function flushChangeReviewSaves() {
+  await Promise.all([...pendingSaves.keys()].map(runSave));
+  await Promise.all(runningSaves);
+}
 
 /** One source's review, walked step by step inside the change review panel. */
 export function ChangeReviewFlow({
@@ -182,12 +201,11 @@ export function ChangeReviewFlow({
     if (review === null || progressKey === null) return;
     const next = { ...session, ...change(session) };
     useChangeReviewPendingStore.getState().set(progressKey, next);
-    clearTimeout(saveTimers.get(progressKey));
-    saveTimers.set(
-      progressKey,
-      setTimeout(() => {
-        saveTimers.delete(progressKey);
-        void saveProgress({
+    clearTimeout(pendingSaves.get(progressKey)?.timer);
+    pendingSaves.set(progressKey, {
+      timer: setTimeout(() => void runSave(progressKey), SAVE_DELAY_MS),
+      run: () =>
+        saveProgress({
           environmentId,
           input: { projectId, sourceKey, diffHash: review.diffHash, progress: next },
         }).then((result) => {
@@ -196,9 +214,8 @@ export function ChangeReviewFlow({
             return;
           }
           useChangeReviewPendingStore.getState().settle(progressKey, next);
-        });
-      }, SAVE_DELAY_MS),
-    );
+        }),
+    });
   };
 
   // Reviews are written by the open thread's agent, never by a model on its own.
@@ -288,48 +305,34 @@ export function ChangeReviewFlow({
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  const sendRequest = async () => {
-    if (review === null || source === null || thread === null || targetRef === null || busy) return;
-    setBusy(true);
-    const result = await startTurn({
-      environmentId: targetRef.environmentId,
-      input: {
-        threadId: targetRef.threadId,
-        message: {
-          messageId: newMessageId(),
-          role: "user",
-          text: buildChangeRequestMessage(review, session, source),
-          attachments: [],
-        },
-        runtimeMode: thread.runtimeMode,
-        interactionMode: thread.interactionMode,
-        dispatchMode: "queue",
-        createdAt: new Date().toISOString(),
-      },
-    });
-    setBusy(false);
-    if (result._tag === "Failure") {
-      failed(m(msg("Could not send the review")), result);
-      return;
-    }
-    update(() => ({ requestedAt: new Date().toISOString() }));
-    toastManager.add({ type: "success", title: m(msg("Review sent to the agent")) });
-    onBack();
+  // Marks the review only; Send feedback in the list sends it with everything else.
+  const requestChanges = (requested: boolean) => {
+    update(() => ({ requestedAt: requested ? new Date().toISOString() : null }));
+    if (requested) onBack();
   };
 
-  const approve = async (approved: boolean) => {
+  const decide = async (verdict: "approved" | "rejected" | null) => {
     setBusy(true);
+    if (verdict !== null && session.requestedAt !== null) update(() => ({ requestedAt: null }));
     const result = await approveCommand({
       environmentId,
-      input: { projectId, sourceKey, approved },
+      input: {
+        projectId,
+        sourceKey,
+        approved: verdict === "approved",
+        rejected: verdict === "rejected",
+      },
     });
     setBusy(false);
     if (result._tag === "Failure") {
       failed(m(msg("The approval could not be saved")), result);
       return;
     }
-    if (!approved) return;
-    toastManager.add({ type: "success", title: m(msg("Changes approved")) });
+    if (verdict === null) return;
+    toastManager.add({
+      type: "success",
+      title: verdict === "approved" ? m(msg("Changes approved")) : m(msg("Changes rejected")),
+    });
     onBack();
   };
 
@@ -356,6 +359,11 @@ export function ChangeReviewFlow({
             current={target.chosen}
             label={thread?.title ?? gt`Choose a thread`}
           />
+          {thread ? (
+            <span className="shrink-0">
+              <T>thread</T>
+            </span>
+          ) : null}
         </div>
       ) : null}
       <ReviewEnvironment value={environmentId}>
@@ -428,13 +436,12 @@ export function ChangeReviewFlow({
               <FinishView
                 review={review}
                 session={session}
-                approved={source.approved}
+                verdict={source.approved ? "approved" : source.rejected ? "rejected" : null}
                 busy={busy}
-                canSend={thread !== null}
                 onGoTo={goTo}
                 onNote={(note) => update(() => ({ note }))}
-                onRequestChanges={() => void sendRequest()}
-                onApprove={(approved) => void approve(approved)}
+                onRequestChanges={requestChanges}
+                onDecide={(verdict) => void decide(verdict)}
               />
             )}
           </div>
@@ -2284,23 +2291,21 @@ function ReviewFooter({
 function FinishView({
   review,
   session,
-  approved,
+  verdict,
   busy,
-  canSend,
   onGoTo,
   onNote,
   onRequestChanges,
-  onApprove,
+  onDecide,
 }: {
   review: ChangeReview;
   session: ChangeReviewSession;
-  approved: boolean;
+  verdict: "approved" | "rejected" | null;
   busy: boolean;
-  canSend: boolean;
   onGoTo: (position: string) => void;
   onNote: (note: string) => void;
-  onRequestChanges: () => void;
-  onApprove: (approved: boolean) => void;
+  onRequestChanges: (requested: boolean) => void;
+  onDecide: (verdict: "approved" | "rejected" | null) => void;
 }) {
   const gt = useGT();
   const main = reviewSteps(review);
@@ -2314,7 +2319,8 @@ function FinishView({
   });
   const requestCount = feedback.filter((item) => item.request.length > 0).length;
   const commentCount = feedback.filter((item) => item.comment.length > 0).length;
-  const canRequest = hasFeedback(session) && canSend && !busy;
+  const requested = verdict === null && session.requestedAt !== null;
+  const canRequest = hasFeedback(session) && !busy;
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 @xl:mt-10">
       <section className="flex flex-col gap-3.5">
@@ -2324,9 +2330,11 @@ function FinishView({
             : gt`${{ viewed: viewedMain }} of ${{ count: main.length }} changes viewed`}
         </span>
         <h1 className="text-xl font-semibold tracking-tight @xl:text-3xl">
-          {approved ? (
+          {verdict === "approved" ? (
             <T>Approved</T>
-          ) : session.requestedAt !== null ? (
+          ) : verdict === "rejected" ? (
+            <T>Rejected</T>
+          ) : requested ? (
             <T>Changes requested</T>
           ) : (
             <T>Ready to submit</T>
@@ -2394,41 +2402,73 @@ function FinishView({
           <Textarea
             rows={3}
             value={session.note}
-            placeholder={gt`Anything the agent should know…`}
+            placeholder={
+              verdict === "rejected"
+                ? gt`Why these changes are rejected…`
+                : gt`Anything the agent should know…`
+            }
             onChange={(event) => onNote(event.target.value)}
           />
         </label>
         <div className="mt-1 flex flex-wrap justify-end gap-2.5">
-          <Tooltip>
-            <TooltipTrigger render={<span />}>
-              <Button variant="outline" disabled={!canRequest} onClick={onRequestChanges}>
-                {busy ? <Spinner /> : null}
-                <T>Request changes</T>
-              </Button>
-            </TooltipTrigger>
-            <TooltipPopup side="top">
-              {!canSend
-                ? gt`Choose a thread under Requests go to, to send your review to its agent.`
-                : hasFeedback(session)
-                  ? gt`Sends your requests, comments and note to the thread's agent as a new message.`
-                  : gt`Add a change request, a comment or a note first.`}
-            </TooltipPopup>
-          </Tooltip>
-          {approved ? (
-            <Button variant="outline" onClick={() => onApprove(false)} disabled={busy}>
+          {verdict === "approved" ? (
+            <Button variant="outline" onClick={() => onDecide(null)} disabled={busy}>
               <T>Remove approval</T>
             </Button>
+          ) : verdict === "rejected" ? (
+            <Button variant="outline" onClick={() => onDecide(null)} disabled={busy}>
+              <T>Remove rejection</T>
+            </Button>
           ) : (
-            <Tooltip>
-              <TooltipTrigger render={<span />}>
-                <Button onClick={() => onApprove(true)} disabled={busy}>
-                  <T>Approve</T>
+            <>
+              {requested ? (
+                <Button variant="outline" onClick={() => onRequestChanges(false)} disabled={busy}>
+                  <T>Undo request changes</T>
                 </Button>
-              </TooltipTrigger>
-              <TooltipPopup side="top">
-                {gt`Marks these changes done until they change again. Nothing is sent to the agent.`}
-              </TooltipPopup>
-            </Tooltip>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger render={<span />}>
+                    <Button
+                      variant="outline"
+                      disabled={!canRequest}
+                      onClick={() => onRequestChanges(true)}
+                    >
+                      <T>Request changes</T>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">
+                    {hasFeedback(session)
+                      ? gt`Marks these changes as needing work. Send feedback in the list sends your requests to the agent.`
+                      : gt`Add a change request, a comment or a note first.`}
+                  </TooltipPopup>
+                </Tooltip>
+              )}
+              <Tooltip>
+                <TooltipTrigger render={<span />}>
+                  <Button
+                    variant="destructive-outline"
+                    onClick={() => onDecide("rejected")}
+                    disabled={busy}
+                  >
+                    <T>Reject</T>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipPopup side="top">
+                  {gt`Marks these changes as bad until they change again. Send feedback in the list asks the agent to undo them.`}
+                </TooltipPopup>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger render={<span />}>
+                  <Button onClick={() => onDecide("approved")} disabled={busy}>
+                    {busy ? <Spinner /> : null}
+                    <T>Approve</T>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipPopup side="top">
+                  {gt`Marks these changes done until they change again. Send feedback in the list tells the agent to go ahead.`}
+                </TooltipPopup>
+              </Tooltip>
+            </>
           )}
         </div>
       </div>

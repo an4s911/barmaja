@@ -212,6 +212,14 @@ export function createReviewEnvironmentAtoms<R, E>(
       label: "environment-data:review:change-review-approve",
       tag: WS_METHODS.changeReviewApprove,
     }),
+    changeReviewPrepareFeedback: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-prepare-feedback",
+      tag: WS_METHODS.changeReviewPrepareFeedback,
+    }),
+    changeReviewMarkFeedbackSent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:review:change-review-mark-feedback-sent",
+      tag: WS_METHODS.changeReviewMarkFeedbackSent,
+    }),
     changeReviewSetRequestThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:review:change-review-set-request-thread",
       tag: WS_METHODS.changeReviewSetRequestThread,

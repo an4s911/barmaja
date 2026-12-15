@@ -257,6 +257,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.changeReviewRefresh]: "review",
   [WS_METHODS.changeReviewUpdateProgress]: "review",
   [WS_METHODS.changeReviewApprove]: "review",
+  [WS_METHODS.changeReviewPrepareFeedback]: "review",
+  [WS_METHODS.changeReviewMarkFeedbackSent]: "review",
   [WS_METHODS.changeReviewSetRequestThread]: "review",
   [WS_METHODS.changeReviewAddPullRequest]: "review",
   [WS_METHODS.changeReviewRemovePullRequest]: "review",

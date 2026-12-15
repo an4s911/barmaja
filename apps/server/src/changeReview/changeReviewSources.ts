@@ -54,6 +54,17 @@ const run = (git: Git, cwd: string, args: ReadonlyArray<string>, allowNonZeroExi
       Effect.orElseSucceed(() => null),
     );
 
+/** The repository's remote names, for telling `origin/anas` from a local `team/anas`. */
+export const remoteNames = (git: Git, cwd: string) =>
+  run(git, cwd, ["remote"]).pipe(
+    Effect.map((output) =>
+      (output ?? "")
+        .split("\n")
+        .map((name) => name.trim())
+        .filter((name) => name.length > 0),
+    ),
+  );
+
 /** A diff that stops at the cap: cut at the last whole file, with `cut` set, instead of failing. */
 const runDiff = (git: Git, cwd: string, args: ReadonlyArray<string>) =>
   git
