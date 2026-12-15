@@ -7,6 +7,7 @@ import {
 import type {
   ChangeReview,
   ChangeReviewChange,
+  ChangeReviewFile,
   ChangeReviewImage,
   ChangeReviewLink,
   ChangeReviewSource,
@@ -23,6 +24,7 @@ import {
   ChevronRightIcon,
   CodeIcon,
   EllipsisIcon,
+  FilesIcon,
   FlagIcon,
   ImageIcon,
   InfoIcon,
@@ -48,11 +50,14 @@ import {
   useState,
 } from "react";
 
+import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, newMessageId } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { readProject, readThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { threadEnvironment } from "~/state/threads";
@@ -98,6 +103,11 @@ import { sameChangeReviewProgress, useChangeReviewPendingStore } from "./changeR
 
 // Screenshots are minted per environment; the review itself carries only attachment ids.
 const ReviewEnvironment = createContext<EnvironmentId | null>(null);
+/** Barmaja: opens a file of the source's checkout in Files; null without a thread to open it in. */
+const ReviewFileOpener = createContext<{
+  readonly checkedOut: boolean;
+  readonly open: (path: string) => void;
+} | null>(null);
 
 // Steps and keystrokes land together, so one save carries a burst of them.
 const SAVE_DELAY_MS = 600;
@@ -165,6 +175,32 @@ export function ChangeReviewFlow({
     savedBy: source?.savedBy,
   });
   const thread = target.shell;
+  const fileRoot = source?.worktreePath ?? null;
+  // Like a chat file link: relative inside the thread's own folder, otherwise by absolute path.
+  const fileOpener =
+    threadRef === null
+      ? null
+      : {
+          checkedOut: fileRoot !== null,
+          open: (path: string) => {
+            if (fileRoot === null) return;
+            const shell = readThreadShell(threadRef);
+            const panelRoot =
+              shell?.worktreePath ??
+              (shell === null
+                ? undefined
+                : readProject({
+                    environmentId: threadRef.environmentId,
+                    projectId: shell.projectId,
+                  })?.workspaceRoot);
+            useRightPanelStore
+              .getState()
+              .openFile(
+                threadRef,
+                fileRoot === panelRoot ? path : resolveWorkspaceFilePath(path, fileRoot),
+              );
+          },
+        };
   const targetRef: ScopedThreadRef | null =
     thread === null ? null : { environmentId: thread.environmentId, threadId: thread.id };
   const progressKey =
@@ -367,85 +403,87 @@ export function ChangeReviewFlow({
         </div>
       ) : null}
       <ReviewEnvironment value={environmentId}>
-        <ScrollArea className="min-h-0 flex-1" observeContent>
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-9 px-4 py-6 @xl:px-8 @xl:py-8">
-            {state?.error !== undefined && review !== null ? (
-              <ReviewBanner>{state.error}</ReviewBanner>
-            ) : null}
-            {query.error !== null && state === null ? (
-              <ReviewNotice
-                title={gt`The review could not be loaded`}
-                body={query.error}
-                action={
-                  <Button variant="outline" onClick={query.refresh}>
-                    <T>Try again</T>
-                  </Button>
-                }
-              />
-            ) : state === null ? (
-              <ReviewLoading />
-            ) : source === null ? (
-              <ReviewNotice
-                title={gt`These changes are gone`}
-                body={gt`They were merged, pushed or removed from the change review.`}
-                action={
-                  <Button variant="outline" onClick={onBack}>
-                    <ChevronLeftIcon />
-                    <T>All changes</T>
-                  </Button>
-                }
-              />
-            ) : review === null ? (
-              <ReviewNotice
-                title={gt`The changes could not be read`}
-                body={state.error ?? gt`Try again in a moment.`}
-              />
-            ) : empty ? (
-              <ReviewNotice
-                title={gt`Nothing to review`}
-                body={gt`There are no changes here right now.`}
-              />
-            ) : review.changes.length === 0 ? (
-              <ReviewNotice
-                title={gt`No review saved yet`}
-                body={gt`No agent saved a review of these changes. Ask an agent to write one.`}
-                action={
-                  <AskAgentButton
-                    label={<T>Generate review</T>}
-                    disabled={!canAsk || busy}
-                    onClick={() => void askAgent("write")}
-                  />
-                }
-              />
-            ) : change ? (
-              <ChangeView
-                review={review}
-                change={change}
-                index={index}
-                total={steps.length}
-                session={session}
-                onComment={(text) =>
-                  update((previous) => ({
-                    comments: { ...previous.comments, [change.id]: text },
-                  }))
-                }
-                canAsk={canAsk && !busy}
-                onUpdate={() => void askAgent("update")}
-              />
-            ) : (
-              <FinishView
-                review={review}
-                session={session}
-                verdict={source.approved ? "approved" : source.rejected ? "rejected" : null}
-                busy={busy}
-                onGoTo={goTo}
-                onNote={(note) => update(() => ({ note }))}
-                onRequestChanges={requestChanges}
-                onDecide={(verdict) => void decide(verdict)}
-              />
-            )}
-          </div>
-        </ScrollArea>
+        <ReviewFileOpener value={fileOpener}>
+          <ScrollArea className="min-h-0 flex-1" observeContent>
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-9 px-4 py-6 @xl:px-8 @xl:py-8">
+              {state?.error !== undefined && review !== null ? (
+                <ReviewBanner>{state.error}</ReviewBanner>
+              ) : null}
+              {query.error !== null && state === null ? (
+                <ReviewNotice
+                  title={gt`The review could not be loaded`}
+                  body={query.error}
+                  action={
+                    <Button variant="outline" onClick={query.refresh}>
+                      <T>Try again</T>
+                    </Button>
+                  }
+                />
+              ) : state === null ? (
+                <ReviewLoading />
+              ) : source === null ? (
+                <ReviewNotice
+                  title={gt`These changes are gone`}
+                  body={gt`They were merged, pushed or removed from the change review.`}
+                  action={
+                    <Button variant="outline" onClick={onBack}>
+                      <ChevronLeftIcon />
+                      <T>All changes</T>
+                    </Button>
+                  }
+                />
+              ) : review === null ? (
+                <ReviewNotice
+                  title={gt`The changes could not be read`}
+                  body={state.error ?? gt`Try again in a moment.`}
+                />
+              ) : empty ? (
+                <ReviewNotice
+                  title={gt`Nothing to review`}
+                  body={gt`There are no changes here right now.`}
+                />
+              ) : review.changes.length === 0 ? (
+                <ReviewNotice
+                  title={gt`No review saved yet`}
+                  body={gt`No agent saved a review of these changes. Ask an agent to write one.`}
+                  action={
+                    <AskAgentButton
+                      label={<T>Generate review</T>}
+                      disabled={!canAsk || busy}
+                      onClick={() => void askAgent("write")}
+                    />
+                  }
+                />
+              ) : change ? (
+                <ChangeView
+                  review={review}
+                  change={change}
+                  index={index}
+                  total={steps.length}
+                  session={session}
+                  onComment={(text) =>
+                    update((previous) => ({
+                      comments: { ...previous.comments, [change.id]: text },
+                    }))
+                  }
+                  canAsk={canAsk && !busy}
+                  onUpdate={() => void askAgent("update")}
+                />
+              ) : (
+                <FinishView
+                  review={review}
+                  session={session}
+                  verdict={source.approved ? "approved" : source.rejected ? "rejected" : null}
+                  busy={busy}
+                  onGoTo={goTo}
+                  onNote={(note) => update(() => ({ note }))}
+                  onRequestChanges={requestChanges}
+                  onDecide={(verdict) => void decide(verdict)}
+                />
+              )}
+            </div>
+          </ScrollArea>
+        </ReviewFileOpener>
       </ReviewEnvironment>
       {review !== null && at !== -1 && steps.length > 0 ? (
         <ReviewFooter
@@ -2021,6 +2059,35 @@ function Screenshot({
   );
 }
 
+/** Barmaja: opens the file as it is now in the source's checkout, view-only outside the thread's folder. */
+function OpenInFilesButton({ file }: { file: ChangeReviewFile }) {
+  const gt = useGT();
+  const opener = use(ReviewFileOpener);
+  if (opener === null) return null;
+  const reason =
+    file.status === "deleted"
+      ? gt`Deleted in this change`
+      : opener.checkedOut
+        ? null
+        : gt`Not checked out on this machine`;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />}>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          disabled={reason !== null}
+          aria-label={reason ?? gt`Open ${{ path: file.path }} in Files`}
+          onClick={() => opener.open(file.path)}
+        >
+          <FilesIcon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{reason ?? gt`Open in Files`}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 function CodeBlockView({
   block,
   wrap,
@@ -2044,21 +2111,29 @@ function CodeBlockView({
   );
   if (block.hunks.length === 0) {
     return (
-      <div className="rounded-lg border bg-card px-3.5 py-1.5 font-mono text-xs text-muted-foreground">
+      <div className="flex items-center gap-2 rounded-lg border bg-card py-1.5 ps-3.5 pe-1.5 font-mono text-xs text-muted-foreground">
         {name}
+        <span className="ms-auto shrink-0">
+          <OpenInFilesButton file={block.file} />
+        </span>
       </div>
     );
   }
   return (
     <Collapsible defaultOpen>
-      <CollapsibleTrigger className="group sticky top-9 z-10 flex w-full items-center gap-2 rounded-t-lg border bg-card px-3.5 py-1.5 text-start font-mono text-xs text-muted-foreground not-data-[panel-open]:rounded-b-lg">
-        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
-        {name}
-        <span className="ms-auto shrink-0">
-          <span className="text-success-foreground">+{block.additions}</span>{" "}
-          <span className="text-destructive-foreground">−{block.deletions}</span>
+      <div className="sticky top-9 z-10">
+        <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-t-lg border bg-card py-1.5 ps-3.5 pe-10 text-start font-mono text-xs text-muted-foreground not-data-[panel-open]:rounded-b-lg">
+          <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+          {name}
+          <span className="ms-auto shrink-0">
+            <span className="text-success-foreground">+{block.additions}</span>{" "}
+            <span className="text-destructive-foreground">−{block.deletions}</span>
+          </span>
+        </CollapsibleTrigger>
+        <span className="absolute inset-y-0 end-1.5 flex items-center">
+          <OpenInFilesButton file={block.file} />
         </span>
-      </CollapsibleTrigger>
+      </div>
       <CollapsiblePanel>
         <div className="overflow-x-auto rounded-b-lg border border-t-0 bg-card pb-1.5 font-mono text-xs leading-5.5">
           {block.hunks.map((hunk, hunkIndex) => {
