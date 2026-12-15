@@ -15,12 +15,14 @@ import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
   CircleXIcon,
+  EyeIcon,
   FlagIcon,
   FolderGit2Icon,
   GitBranchIcon,
   ListChecksIcon,
   MessageSquareIcon,
   RefreshCwIcon,
+  SearchIcon,
   SendIcon,
   UploadIcon,
   XIcon,
@@ -39,6 +41,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { ScrollArea } from "../ui/scroll-area";
 import { Skeleton } from "../ui/skeleton";
@@ -82,17 +85,9 @@ export function ChangeReviewPanel({
         />
       ) : projectId === null ? (
         <PanelNotice title={gt`No project`} body={gt`Change review needs a thread in a project.`} />
-      ) : selected !== null ? (
-        <ChangeReviewFlow
-          key={selected}
-          environmentId={environmentId}
-          projectId={projectId}
-          sourceKey={selected}
-          threadRef={threadRef}
-          onBack={() => select(null)}
-        />
       ) : (
-        <SourceList
+        <ProjectReview
+          selected={selected}
           key={panelKey}
           environmentId={environmentId}
           projectId={projectId}
@@ -107,7 +102,8 @@ export function ChangeReviewPanel({
   );
 }
 
-function SourceList({
+function ProjectReview({
+  selected,
   environmentId,
   projectId,
   panelKey,
@@ -122,7 +118,8 @@ function SourceList({
   threadRef: ScopedThreadRef | null;
   standalone: boolean;
   title: ReactNode;
-  onSelect: (sourceKey: string, listScrollTop: number) => void;
+  selected: string | null;
+  onSelect: (sourceKey: string | null, listScrollTop?: number) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -160,7 +157,31 @@ function SourceList({
   const lastOpened = useChangeReviewPanelStore((store) => store.lastOpened[panelKey] ?? null);
   const listRef = useRef<HTMLDivElement>(null);
   const viewport = () => listRef.current?.closest('[data-slot="scroll-area-viewport"]') ?? null;
-  const ready = state !== null;
+  const ready = state !== null && selected === null;
+  const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const updateSearch = (value: string) => {
+    setSearch(value);
+    const element = viewport();
+    if (element) element.scrollTop = 0;
+  };
+  const clearSearch = () => {
+    updateSearch("");
+    searchRef.current?.focus();
+  };
+
+  // Freeze group membership across visits to a source, while its counter stays live.
+  const [toView, setToView] = useState(() => new Map<string, boolean>());
+  if (sources.some((source) => !toView.has(source.key))) {
+    setToView(
+      new Map(
+        sources.map((source) => [
+          source.key,
+          toView.get(source.key) ?? (source.review === "none" || source.unviewed > 0),
+        ]),
+      ),
+    );
+  }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scrolled list back where the reviewer left it once its rows are on screen
   useEffect(() => {
     const top = useChangeReviewPanelStore.getState().scrollTop[panelKey];
@@ -182,9 +203,11 @@ function SourceList({
   };
   const refresh = async () => {
     setRefreshing(true);
+    await flushChangeReviewSaves();
     const result = await refreshCommand({ environmentId, input: { projectId } });
     setRefreshing(false);
     if (result._tag === "Failure") failed(m(msg("The changes could not be refreshed")), result);
+    else setToView(new Map());
   };
   const sendFeedback = async () => {
     const thread = target.shell;
@@ -244,32 +267,42 @@ function SourceList({
     if (result._tag === "Failure") failed(m(msg("The pull request could not be removed")), result);
   };
 
-  const open = sources.filter((source) => !source.approved && !source.rejected);
-  const groups: Array<{ id: string; title: string; sources: ReadonlyArray<ChangeReviewSource> }> = [
+  if (selected !== null) {
+    return (
+      <ChangeReviewFlow
+        key={selected}
+        environmentId={environmentId}
+        projectId={projectId}
+        sourceKey={selected}
+        threadRef={threadRef}
+        onBack={() => onSelect(null)}
+      />
+    );
+  }
+
+  const term = search.trim().toLowerCase();
+  const matches = term ? sources.filter((source) => matchesSource(source, term)) : sources;
+  const open = matches.filter((source) => !source.approved && !source.rejected);
+  const groups = [
     {
-      id: "main",
-      title: gt`Not pushed yet`,
-      sources: open.filter((source) => source.kind === "main"),
+      id: "to-view",
+      title: gt`To view`,
+      sources: open.filter((source) => toView.get(source.key)),
     },
     {
-      id: "branches",
-      title: gt`Branches and worktrees`,
-      sources: open.filter((source) => source.kind === "branch"),
-    },
-    {
-      id: "pull-requests",
-      title: gt`Pull requests`,
-      sources: open.filter((source) => source.kind === "pull-request"),
+      id: "viewed",
+      title: gt`Viewed`,
+      sources: open.filter((source) => !toView.get(source.key)),
     },
     {
       id: "approved",
       title: gt`Approved`,
-      sources: sources.filter((source) => source.approved),
+      sources: matches.filter((source) => source.approved),
     },
     {
       id: "rejected",
       title: gt`Rejected`,
-      sources: sources.filter((source) => source.rejected),
+      sources: matches.filter((source) => source.rejected),
     },
   ];
 
@@ -382,6 +415,44 @@ function SourceList({
           )}
         </div>
       ) : null}
+      {sources.length > 0 ? (
+        <div className="shrink-0 px-3 pt-2.5">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon className="size-4 text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
+              ref={searchRef}
+              type="text"
+              role="searchbox"
+              aria-label={gt`Search sources`}
+              placeholder={gt`Search sources`}
+              spellCheck={false}
+              value={search}
+              onChange={(event) => updateSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && search && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearSearch();
+                }
+              }}
+            />
+            {search ? (
+              <InputGroupAddon align="inline-end">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={gt`Clear search`}
+                  onClick={clearSearch}
+                >
+                  <XIcon />
+                </Button>
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
+        </div>
+      ) : null}
       <ScrollArea className="min-h-0 flex-1">
         <div ref={listRef} className="flex flex-col gap-5 px-2 py-3">
           {state?.error !== undefined ? (
@@ -407,6 +478,16 @@ function SourceList({
             <PanelNotice
               title={gt`Nothing to review`}
               body={gt`Changes not pushed yet, worktrees and branches not merged into main, and pull requests you add show up here.`}
+            />
+          ) : sources.length > 0 && matches.length === 0 ? (
+            <PanelNotice
+              title={gt`No results`}
+              body={gt`Try a branch or worktree name, a pull request number or a title.`}
+              action={
+                <Button size="sm" variant="outline" onClick={clearSearch}>
+                  <T>Clear</T>
+                </Button>
+              }
             />
           ) : (
             groups
@@ -435,6 +516,14 @@ function SourceList({
         </div>
       </ScrollArea>
     </>
+  );
+}
+
+function matchesSource(source: ChangeReviewSource, term: string) {
+  const pr = source.pullRequest;
+  const folder = source.worktreePath?.split(/[\\/]/).at(-1);
+  return [source.name, source.branch, folder, pr && `#${pr.number} ${pr.title}`].some((value) =>
+    value?.toLowerCase().includes(term),
   );
 }
 
@@ -515,6 +604,9 @@ function SourceRow({
             ) : null}
           </span>
         </span>
+        {!source.approved && !source.rejected && source.review !== "none" ? (
+          <ViewCount count={source.unviewed} />
+        ) : null}
       </button>
       {onRemove ? (
         <Tooltip>
@@ -547,18 +639,45 @@ function ReviewBadge({ source }: { source: ChangeReviewSource }) {
         {source.review === "agent" ? gt`Saved by agent` : gt`Generated`}
       </Badge>
       {source.outdated ? <Badge variant="warning">{gt`Outdated`}</Badge> : null}
-      {source.unviewed > 0 && !source.approved && !source.rejected ? (
-        <span className="font-medium text-foreground tabular-nums">
-          {gt`${plural(
-            { count: source.unviewed },
-            {
-              one: part`${{ count: source.unviewed }} to view`,
-              other: part`${{ count: source.unviewed }} to view`,
-            },
-          )}`}
-        </span>
-      ) : null}
     </>
+  );
+}
+
+function ViewCount({ count }: { count: number }) {
+  const gt = useGT();
+  const label =
+    count === 0
+      ? gt`All changes viewed`
+      : gt`${plural(
+          { count },
+          { one: part`${{ count }} change to view`, other: part`${{ count }} changes to view` },
+        )}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className={cn(
+              "inline-flex min-w-10 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums",
+              count === 0
+                ? "text-success-foreground"
+                : "bg-primary/10 text-primary dark:text-info-foreground",
+            )}
+          />
+        }
+      >
+        {count === 0 ? (
+          <CheckIcon aria-hidden className="size-4" />
+        ) : (
+          <>
+            <EyeIcon aria-hidden className="size-4" />
+            <span aria-hidden>{count}</span>
+          </>
+        )}
+        <span className="sr-only">{label}</span>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 
