@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { m } from "~/i18n/messages";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
@@ -112,6 +112,7 @@ function SourceList({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const m = useStableCallback(resolve);
   const query = useEnvironmentQuery(
     reviewEnvironment.changeReviewProject({ environmentId, input: { projectId } }),
     resolve,

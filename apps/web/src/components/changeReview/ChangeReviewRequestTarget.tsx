@@ -5,7 +5,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
-import { m } from "~/i18n/messages";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useProjects, useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
@@ -71,6 +71,7 @@ export function RequestThreadPicker({
   label: string;
 }) {
   const gt = useGT();
+  const m = useStableCallback(useMessages());
   const [open, setOpen] = useState(false);
   const [others, setOthers] = useState(false);
   const shells = useQuietThreadShells();

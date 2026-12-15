@@ -6,7 +6,7 @@ import {
 import type { ChangeReviewPullRequestRef, EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react";
 
-import { m } from "~/i18n/messages";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -26,6 +26,7 @@ export function useChangeReviewPullRequests(
   projectId: ProjectId | null,
 ) {
   const resolve = useMessages();
+  const m = useStableCallback(resolve);
   const enabled = useChangeReviewEnabled(environmentId) && projectId !== null;
   const query = useEnvironmentQuery(
     enabled && projectId !== null

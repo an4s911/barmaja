@@ -51,7 +51,7 @@ import {
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { m } from "~/i18n/messages";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, newMessageId } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
@@ -121,6 +121,7 @@ export function ChangeReviewFlow({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const m = useStableCallback(resolve);
   const query = useEnvironmentQuery(
     reviewEnvironment.changeReviewSource({ environmentId, input: { projectId, sourceKey } }),
     resolve,
