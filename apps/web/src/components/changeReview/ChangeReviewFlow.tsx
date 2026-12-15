@@ -359,6 +359,11 @@ export function ChangeReviewFlow({
             current={target.chosen}
             label={thread?.title ?? gt`Choose a thread`}
           />
+          {thread ? (
+            <span className="shrink-0">
+              <T>thread</T>
+            </span>
+          ) : null}
         </div>
       ) : null}
       <ReviewEnvironment value={environmentId}>

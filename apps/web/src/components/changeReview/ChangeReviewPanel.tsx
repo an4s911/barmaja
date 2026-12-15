@@ -266,6 +266,13 @@ function SourceList({
     },
   ];
 
+  const requestThreadTitle =
+    state === null
+      ? undefined
+      : shells.find(
+          (shell) => shell.environmentId === environmentId && shell.id === state.requestThreadId,
+        )?.title;
+
   return (
     <>
       <header className="flex h-10 shrink-0 items-center gap-2 border-b ps-3 pe-1.5">
@@ -282,10 +289,12 @@ function SourceList({
                 size="sm"
                 variant={unsent > 0 && target.shell !== null ? "default" : "outline"}
                 disabled={unsent === 0 || target.shell === null || sending}
+                aria-label={gt`Send feedback (${{ count: unsent }})`}
                 onClick={() => void sendFeedback()}
               >
                 {sending ? <Spinner /> : <SendIcon />}
-                {gt`Send feedback (${{ count: unsent }})`}
+                <span className="hidden @lg:inline">{gt`Send feedback (${{ count: unsent }})`}</span>
+                <span className="tabular-nums @lg:hidden">{unsent}</span>
               </Button>
             </TooltipTrigger>
             <TooltipPopup side="bottom">
@@ -326,13 +335,13 @@ function SourceList({
             environmentId={environmentId}
             projectId={projectId}
             current={state.requestThreadId}
-            label={
-              shells.find(
-                (shell) =>
-                  shell.environmentId === environmentId && shell.id === state.requestThreadId,
-              )?.title ?? gt`The thread that saved the review`
-            }
+            label={requestThreadTitle ?? gt`The thread that saved the review`}
           />
+          {requestThreadTitle === undefined ? null : (
+            <span className="shrink-0">
+              <T>thread</T>
+            </span>
+          )}
         </div>
       ) : null}
       <ScrollArea className="min-h-0 flex-1">
@@ -464,7 +473,7 @@ function SourceRow({
             <ReviewBadge source={source} />
             {source.comments ? <CommentCount count={source.comments} /> : null}
             {source.requests || source.changesRequested ? (
-              <RequestCount count={source.requests ?? 0} />
+              <ChangeRequestFlag count={source.requests ?? 0} />
             ) : null}
           </span>
         </span>
@@ -517,41 +526,49 @@ function ReviewBadge({ source }: { source: ChangeReviewSource }) {
 
 function CommentCount({ count }: { count: number }) {
   const gt = useGT();
+  const label = gt`${plural(
+    { count },
+    {
+      one: part`${{ count }} comment`,
+      other: part`${{ count }} comments`,
+    },
+  )}`;
   return (
-    <span className="inline-flex items-center gap-1 tabular-nums">
-      <MessageSquareIcon aria-hidden className="size-3" />
-      <span aria-hidden>{count}</span>
-      <span className="sr-only">
-        {gt`${plural(
-          { count },
-          {
-            one: part`${{ count }} comment`,
-            other: part`${{ count }} comments`,
-          },
-        )}`}
-      </span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex items-center gap-1 tabular-nums" />}>
+        <MessageSquareIcon aria-hidden className="size-3" />
+        <span aria-hidden>{count}</span>
+        <span className="sr-only">{label}</span>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 
-function RequestCount({ count }: { count: number }) {
+function ChangeRequestFlag({ count }: { count: number }) {
   const gt = useGT();
+  const label =
+    count > 0
+      ? gt`${plural(
+          { count },
+          {
+            one: part`${{ count }} change requested`,
+            other: part`${{ count }} changes requested`,
+          },
+        )}`
+      : gt`Changes requested`;
   return (
-    <span className="inline-flex items-center gap-1 tabular-nums">
-      <FlagIcon aria-hidden className="size-3" />
-      {count > 0 ? <span aria-hidden>{count}</span> : null}
-      <span className="sr-only">
-        {count > 0
-          ? gt`${plural(
-              { count },
-              {
-                one: part`${{ count }} change request`,
-                other: part`${{ count }} change requests`,
-              },
-            )}`
-          : gt`Changes requested`}
-      </span>
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span className="inline-flex items-center rounded-sm border border-warning/48 bg-warning/8 px-1 py-0.5 text-warning-foreground dark:bg-warning/16" />
+        }
+      >
+        <FlagIcon aria-hidden className="size-3" />
+        <span className="sr-only">{label}</span>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 

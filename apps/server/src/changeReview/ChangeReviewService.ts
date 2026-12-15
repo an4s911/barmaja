@@ -68,6 +68,7 @@ import {
   branchSourceKey,
   type GitSourceDiff,
   readGitSources,
+  remoteNames,
   sourceKeyForCheckout,
 } from "./changeReviewSources.ts";
 import * as ChangeReviewStore from "./changeReviewStore.ts";
@@ -684,8 +685,10 @@ const make = Effect.gen(function* () {
         unsent: derived.unsent,
       });
     }
+    const remotes =
+      cache.root === null || sections.length === 0 ? [] : yield* remoteNames(git, cache.root);
     return {
-      text: buildFeedbackMessage(sections),
+      text: buildFeedbackMessage(sections, remotes),
       sources: sections.map((section) => section.unsent),
     };
   });

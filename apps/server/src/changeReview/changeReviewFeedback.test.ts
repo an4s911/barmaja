@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 
 import {
   buildFeedbackMessage,
+  localBaseBranch,
   markSent,
   sentFeedbackOf,
   unsentFeedback,
@@ -182,78 +183,120 @@ describe("change review feedback", () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it("names the local base branch, keeping slashes that are not a remote", () => {
+    assert.strictEqual(localBaseBranch("origin/anas", ["origin", "upstream"]), "anas");
+    assert.strictEqual(localBaseBranch("team/base", ["origin"]), "team/base");
+  });
+
   it("writes one message naming each source and what to do with it", () => {
     const main = review("main", "Prices go up by one");
+    const banner = review("branch:feature/banner", "Banner");
     const yearly = review("branch:feature/yearly", "Yearly");
     const coupon = review("branch:feature/coupon", "Coupon");
-    const text = buildFeedbackMessage([
-      {
-        source: { key: "main", kind: "main", name: "anas", branch: "anas" },
-        review: main,
-        verdict: "approved",
-        unsent: {
-          sourceKey: "main",
-          reviewDiffHash: main.diffHash,
-          verdict: "approved:d1",
-          requests: {},
-          comments: {},
+    const export_ = review("branch:feature/export", "Export");
+    const sent = (sourceKey: string, diffHash: string, rest: object) => ({
+      sourceKey,
+      reviewDiffHash: diffHash,
+      requests: {},
+      comments: {},
+      ...rest,
+    });
+    const text = buildFeedbackMessage(
+      [
+        {
+          source: { key: "main", kind: "main", name: "anas", branch: "anas" },
+          review: main,
+          verdict: "approved",
+          unsent: sent("main", main.diffHash, { verdict: "approved:d1" }),
         },
-      },
-      {
-        source: {
-          key: "branch:feature/coupon",
-          kind: "branch",
-          name: "feature/coupon",
-          branch: "feature/coupon",
-          worktreePath: "/work/coupon",
-          baseRef: "anas",
+        {
+          source: {
+            key: "branch:feature/export",
+            kind: "branch",
+            name: "feature/export",
+            branch: "feature/export",
+            worktreePath: "/work/export",
+            baseRef: "origin/anas",
+          },
+          review: export_,
+          verdict: "approved",
+          unsent: sent("branch:feature/export", export_.diffHash, { verdict: "approved:d4" }),
         },
-        review: coupon,
-        verdict: "rejected",
-        unsent: {
-          sourceKey: "branch:feature/coupon",
-          reviewDiffHash: coupon.diffHash,
-          verdict: "rejected:d2",
-          requests: {},
-          comments: {},
-          note: "We are not running a sale.",
+        {
+          source: {
+            key: "branch:feature/coupon",
+            kind: "branch",
+            name: "feature/coupon",
+            branch: "feature/coupon",
+            worktreePath: "/work/coupon",
+            baseRef: "anas",
+          },
+          review: coupon,
+          verdict: "rejected",
+          unsent: sent("branch:feature/coupon", coupon.diffHash, {
+            verdict: "rejected:d2",
+            note: "We are not running a sale.",
+          }),
         },
-      },
-      {
-        source: {
-          key: "branch:feature/yearly",
-          kind: "branch",
-          name: "feature/yearly",
-          branch: "feature/yearly",
-          baseRef: "anas",
+        {
+          source: {
+            key: "branch:feature/banner",
+            kind: "branch",
+            name: "feature/banner",
+            branch: "feature/banner",
+            baseRef: "anas",
+          },
+          review: banner,
+          verdict: null,
+          unsent: sent("branch:feature/banner", banner.diffHash, {
+            note: "Banner copy reads well.",
+          }),
         },
-        review: yearly,
-        verdict: null,
-        unsent: {
-          sourceKey: "branch:feature/yearly",
-          reviewDiffHash: yearly.diffHash,
-          requests: { a1: "Default to yearly." },
-          comments: { a1: "Nice." },
-          note: "Thanks!",
+        {
+          source: {
+            key: "branch:feature/yearly",
+            kind: "branch",
+            name: "feature/yearly",
+            branch: "feature/yearly",
+            baseRef: "anas",
+          },
+          review: yearly,
+          verdict: null,
+          unsent: sent("branch:feature/yearly", yearly.diffHash, {
+            requests: { a1: "Default to yearly." },
+            comments: { a1: "Nice." },
+            note: "Thanks!",
+          }),
         },
-      },
-    ]);
+      ],
+      ["origin"],
+    );
     assert.strictEqual(
       text,
       [
         "Here is my change review feedback. Each section is one source of this project's change review, named by its source key.",
         "",
-        "## the default branch `anas` (not pushed yet) (source `main`)",
+        "## Default branch `anas`, not pushed yet (source `main`)",
         "",
         'Approved. Go ahead for exactly the code I approved, with nothing added: push it to `anas`. Right before you do, call t3_change_review_read (source: "main") and check that it says approved: true and outdated: false. If not, stop and tell me.',
         "",
-        "## branch `feature/coupon` (worktree at /work/coupon) (source `branch:feature/coupon`)",
+        "## Branch `feature/export`, worktree at /work/export (source `branch:feature/export`)",
         "",
-        "Rejected. These changes are bad, so undo them: revert them, or delete branch `feature/coupon` and its worktree at /work/coupon if they hold nothing else. Undo only the rejected changes and keep any unrelated work. Before you undo anything, tell me the last commit hash, and stash rather than discard uncommitted edits, so the changes can be restored.",
+        'Approved. Go ahead for exactly the code I approved, with nothing added: merge it into the local branch `anas`. Do not push `anas`: this approval does not cover that, and the merged result gets its own review. Right before you do, call t3_change_review_read (source: "branch:feature/export") and check that it says approved: true and outdated: false. If not, stop and tell me.',
+        "",
+        "## Branch `feature/coupon`, worktree at /work/coupon (source `branch:feature/coupon`)",
+        "",
+        'Rejected. These changes are bad, so undo them: revert them, or delete branch `feature/coupon` and its worktree at /work/coupon if they hold nothing else. Undo only the rejected changes and keep any unrelated work. Right before you undo anything, call t3_change_review_read (source: "branch:feature/coupon") and check that it says rejected: true; if not, stop and tell me. Then tell me the last commit hash, and stash rather than discard uncommitted edits, so the changes can be restored.',
         "",
         "Reason: We are not running a sale.",
         "",
-        "## branch `feature/yearly` (source `branch:feature/yearly`)",
+        "## Branch `feature/banner` (source `branch:feature/banner`)",
+        "",
+        "My note on these changes:",
+        "",
+        "Banner copy reads well.",
+        "",
+        "## Branch `feature/yearly` (source `branch:feature/yearly`)",
         "",
         "I reviewed these changes. Please update them as described below.",
         "",
