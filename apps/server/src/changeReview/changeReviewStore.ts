@@ -25,6 +25,22 @@ import { SavedAgentReview } from "./agentReview.ts";
 const SCREENSHOT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 const CLIP_EXTENSIONS = new Set([".mp4", ".webm"]);
 
+/** Barmaja: one review's requests, comments and note as last sent to an agent. */
+export const SentReviewFeedback = Schema.Struct({
+  requests: Schema.Record(Schema.String, Schema.String),
+  comments: Schema.Record(Schema.String, Schema.String),
+  note: Schema.String,
+});
+export type SentReviewFeedback = typeof SentReviewFeedback.Type;
+
+export const SentFeedback = Schema.Struct({
+  /** `approved:<diff hash>` or `rejected:<diff hash>`, as last sent. */
+  verdict: Schema.NullOr(Schema.String),
+  /** Review id (its diff hash) → what was sent of its progress. */
+  reviews: Schema.Record(Schema.String, SentReviewFeedback),
+});
+export type SentFeedback = typeof SentFeedback.Type;
+
 /** Barmaja: what one source of a project's change review keeps between visits. */
 export const StoredSource = Schema.Struct({
   agent: Schema.NullOr(SavedAgentReview),
@@ -33,6 +49,10 @@ export const StoredSource = Schema.Struct({
   progress: Schema.Record(Schema.String, ChangeReviewProgress),
   /** The source's diff hash when it was approved; a new diff brings it back. */
   approvedDiffHash: Schema.NullOr(Schema.String),
+  /** Barmaja: the same for a rejection; approval and rejection exclude each other. */
+  rejectedDiffHash: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Barmaja: the feedback already sent to an agent; absent in state saved before it existed. */
+  sent: Schema.optionalKey(SentFeedback),
 });
 export type StoredSource = typeof StoredSource.Type;
 

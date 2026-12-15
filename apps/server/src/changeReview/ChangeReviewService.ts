@@ -3,8 +3,10 @@ import {
   type ChangeReviewApproveInput,
   type ChangeReviewBox,
   ChangeReviewError,
+  type ChangeReviewFeedback,
   type ChangeReviewFile,
   type ChangeReviewLink,
+  type ChangeReviewMarkFeedbackSentInput,
   type ChangeReviewProgressInput,
   type ChangeReviewProjectState,
   type ChangeReviewPullRequestInput,
@@ -53,6 +55,15 @@ import {
   type SavedAgentReview,
 } from "./agentReview.ts";
 import { parseReviewDiff, reviewDiffMaterial } from "./changeReviewDiff.ts";
+import {
+  buildFeedbackMessage,
+  type FeedbackSection,
+  markSent,
+  sentFeedbackOf,
+  unsentFeedback,
+  verdictOf,
+  withSentTracked,
+} from "./changeReviewFeedback.ts";
 import {
   branchSourceKey,
   type GitSourceDiff,
@@ -112,6 +123,14 @@ export class ChangeReviewService extends Context.Service<
       input: ChangeReviewProgressInput,
     ) => Effect.Effect<void, ChangeReviewError>;
     readonly approve: (input: ChangeReviewApproveInput) => Effect.Effect<void, ChangeReviewError>;
+    /** Barmaja: one message with every source's feedback not sent yet; empty text for none. */
+    readonly prepareFeedback: (input: {
+      readonly projectId: ProjectId;
+    }) => Effect.Effect<ChangeReviewFeedback, ChangeReviewError>;
+    /** Records what a message that an agent's thread accepted held, so it is not sent again. */
+    readonly markFeedbackSent: (
+      input: ChangeReviewMarkFeedbackSentInput,
+    ) => Effect.Effect<void, ChangeReviewError>;
     /** Where requests go when no thread is open beside the review; null clears it. */
     readonly setRequestThread: (
       input: ChangeReviewRequestThreadInput,
@@ -190,7 +209,7 @@ const make = Effect.gen(function* () {
     change: (source: ChangeReviewStore.StoredSource) => ChangeReviewStore.StoredSource,
   ): ChangeReviewStore.StoredProject => ({
     ...stored,
-    sources: { ...stored.sources, [key]: change(storedSource(stored, key)) },
+    sources: { ...stored.sources, [key]: change(withSentTracked(storedSource(stored, key))) },
   });
 
   const hashDiff = (diff: string) =>
@@ -463,6 +482,16 @@ const make = Effect.gen(function* () {
     const progress = own.progress[review.diffHash] ?? EMPTY_CHANGE_REVIEW_PROGRESS;
     const steps = changeReviewStepKeys(review.changes);
     const comments = commentedSteps(review.changes, progress.comments);
+    const requests = commentedSteps(review.changes, progress.requests);
+    const verdict = verdictOf(own, entry.diffHash);
+    const unsent = unsentFeedback({
+      sourceKey: entry.key,
+      diffHash: entry.diffHash,
+      review,
+      progress,
+      verdict,
+      sent: sentFeedbackOf(own),
+    });
     const source: ChangeReviewSource = {
       key: entry.key,
       kind: entry.kind,
@@ -487,7 +516,11 @@ const make = Effect.gen(function* () {
       steps: steps.length,
       unviewed: steps.filter((key) => !progress.viewed.includes(key)).length,
       ...(comments > 0 ? { comments } : {}),
-      approved: own.approvedDiffHash === entry.diffHash,
+      approved: verdict === "approved",
+      ...(verdict === "rejected" ? { rejected: true } : {}),
+      ...(verdict === null && progress.requestedAt !== null ? { changesRequested: true } : {}),
+      ...(requests > 0 ? { requests } : {}),
+      ...(unsent === null ? {} : { unsentFeedback: true }),
       ...(agent?.savedBy === undefined ? {} : { savedBy: agent.savedBy }),
       ...(review.outdated ? { outdated: true } : {}),
     };
@@ -498,7 +531,7 @@ const make = Effect.gen(function* () {
         : review.source === "none" || review.outdated
           ? files
           : [];
-    return { review, progress, source, uncovered };
+    return { review, progress, source, uncovered, verdict, unsent };
   };
 
   const currentProjectState = Effect.fn("ChangeReviewService.currentProjectState")(function* (
@@ -606,7 +639,7 @@ const make = Effect.gen(function* () {
 
   const approve: ChangeReviewService["Service"]["approve"] = Effect.fn(
     "ChangeReviewService.approve",
-  )(function* ({ projectId, sourceKey, approved }) {
+  )(function* ({ projectId, sourceKey, approved, rejected = false }) {
     const cache = yield* ensureCache(projectId);
     const entry = cache.entries.find((candidate) => candidate.key === sourceKey);
     if (entry === undefined) return yield* failure("These changes are no longer in the project.");
@@ -615,9 +648,60 @@ const make = Effect.gen(function* () {
         withSource(stored, sourceKey, (source) => ({
           ...source,
           approvedDiffHash: approved ? entry.diffHash : null,
+          rejectedDiffHash: rejected && !approved ? entry.diffHash : null,
+          // A verdict replaces Request changes.
+          progress:
+            approved || rejected
+              ? Object.fromEntries(
+                  Object.entries(source.progress).map(([hash, progress]) => [
+                    hash,
+                    { ...progress, requestedAt: null },
+                  ]),
+                )
+              : source.progress,
         })),
       ),
     ).pipe(Effect.mapError((cause) => failure("The approval could not be saved.", cause)));
+    yield* PubSub.publish(changes, projectId);
+  });
+
+  const prepareFeedback: ChangeReviewService["Service"]["prepareFeedback"] = Effect.fn(
+    "ChangeReviewService.prepareFeedback",
+  )(function* ({ projectId }) {
+    // Fresh diffs, so an approval of code that changed since is not sent.
+    const cache = yield* refreshSources(projectId);
+    const stored = yield* readStored(projectId);
+    const sections: Array<FeedbackSection> = [];
+    for (const entry of cache.entries) {
+      if (stored.sources[entry.key] === undefined) continue;
+      yield* loadPullRequestFiles(projectId, entry).pipe(Effect.ignore);
+      const derived = deriveReview(projectId, entry, stored);
+      if (derived.unsent === null) continue;
+      sections.push({
+        source: derived.source,
+        review: derived.review,
+        verdict: derived.verdict,
+        unsent: derived.unsent,
+      });
+    }
+    return {
+      text: buildFeedbackMessage(sections),
+      sources: sections.map((section) => section.unsent),
+    };
+  });
+
+  const markFeedbackSent: ChangeReviewService["Service"]["markFeedbackSent"] = Effect.fn(
+    "ChangeReviewService.markFeedbackSent",
+  )(function* ({ projectId, sources }) {
+    yield* updateStored(projectId, (stored) =>
+      Effect.succeed(
+        sources.reduce(
+          (current, item) =>
+            withSource(current, item.sourceKey, (source) => markSent(source, item)),
+          stored,
+        ),
+      ),
+    ).pipe(Effect.mapError((cause) => failure("The sent feedback could not be recorded.", cause)));
     yield* PubSub.publish(changes, projectId);
   });
 
@@ -877,6 +961,7 @@ const make = Effect.gen(function* () {
       if (entry === undefined) {
         return {
           approved: false,
+          rejected: false,
           outdated: false,
           source: { key, kind: "branch", name: key },
           title: storedSource(stored, key).agent?.title ?? null,
@@ -909,6 +994,7 @@ const make = Effect.gen(function* () {
       );
       return {
         approved: derived.source.approved,
+        rejected: derived.verdict === "rejected",
         outdated: derived.source.outdated ?? false,
         source: {
           key: entry.key,
@@ -951,6 +1037,8 @@ const make = Effect.gen(function* () {
     refresh,
     updateProgress,
     approve,
+    prepareFeedback,
+    markFeedbackSent,
     setRequestThread,
     setRequestThreadFor,
     addPullRequest,

@@ -210,19 +210,6 @@ export function linesSkippedBefore(previous: ChangeReviewHunk | undefined, next:
   return Math.max(0, (useOld ? after.oldStart : after.newStart) - end);
 }
 
-/** The files a change touches, for the message to the agent. */
-function changeFilePaths(review: ChangeReview, change: ChangeReviewChange) {
-  const ids = new Set(change.parts.flatMap((part) => part.hunkIds));
-  const paths = review.files
-    .filter((file) => file.hunks.some((hunk) => ids.has(hunk.id)))
-    .map((file) => file.path);
-  if (paths.length > 0) return paths;
-  // Hunkless file changes are titled by their path.
-  return change.parts
-    .map((part) => part.title)
-    .filter((title) => review.files.some((file) => file.path === title));
-}
-
 export function hasFeedback(session: ChangeReviewSession) {
   return (
     Object.values(session.requests).some((text) => text.trim().length > 0) ||
@@ -235,7 +222,7 @@ export function hasFeedback(session: ChangeReviewSession) {
 export function describeSource(source: ChangeReviewSource) {
   switch (source.kind) {
     case "main":
-      return `${source.branch ? `\`${source.branch}\`` : "the main branch"} (not pushed yet)`;
+      return `${source.branch ? `the default branch \`${source.branch}\`` : "the default branch"} (not pushed yet)`;
     case "pull-request": {
       const pullRequest = source.pullRequest;
       if (!pullRequest) return `pull request ${source.name}`;
@@ -254,64 +241,8 @@ export function describeSource(source: ChangeReviewSource) {
 }
 
 /**
- * The follow-up message "Request changes" sends to the open thread's agent. It stays English: it
- * is a prompt for the agent, not UI copy.
- */
-export function buildChangeRequestMessage(
-  review: ChangeReview,
-  session: ChangeReviewSession,
-  source: ChangeReviewSource,
-) {
-  const steps = reviewSteps(review);
-  const numberOf = new Map(steps.map((change, index) => [change.id, index + 1]));
-  const describe = (change: ChangeReviewChange) => {
-    const paths = changeFilePaths(review, change);
-    return [
-      `### Change ${numberOf.get(change.id)}: ${plainText(change.title)}`,
-      ...(paths.length === 0 ? [] : [`Files: ${paths.join(", ")}`]),
-      // The review hides this text under screenshots; the agent still needs it to know what was shown.
-      ...change.parts.flatMap((changePart) =>
-        changePart.beforeImage === undefined && changePart.afterImage === undefined
-          ? []
-          : [
-              `Screens (${plainText(changePart.title)}): before: ${plainText(changePart.before) || "nothing"}; after: ${plainText(changePart.after) || "nothing"}`,
-            ],
-      ),
-    ];
-  };
-  const requested = steps.filter((change) => (session.requests[change.id] ?? "").trim().length > 0);
-  const commented = steps.filter((change) => (session.comments[change.id] ?? "").trim().length > 0);
-  const note = session.note.trim();
-  const lines = [
-    `I reviewed the changes in ${describeSource(source)}. Please update them as described below.`,
-    "",
-  ];
-  if (requested.length > 0) {
-    lines.push("## Changes to make", "");
-    for (const change of requested) {
-      lines.push(...describe(change), `Requested: ${session.requests[change.id]?.trim()}`);
-      const comment = session.comments[change.id]?.trim();
-      if (comment) lines.push(`Comment: ${comment}`);
-      lines.push("");
-    }
-  }
-  const commentOnly = commented.filter((change) => !requested.includes(change));
-  if (commentOnly.length > 0) {
-    lines.push("## Comments", "Act on these only where they point to a real problem.", "");
-    for (const change of commentOnly) {
-      lines.push(...describe(change), `Comment: ${session.comments[change.id]?.trim()}`, "");
-    }
-  }
-  if (note.length > 0) lines.push("## Overall note", note, "");
-  lines.push(
-    "Keep every other change as it is. When you are done, list what you changed for each item above.",
-  );
-  return lines.join("\n");
-}
-
-/**
  * What "Generate review" (no review yet) and "Update review" (code changed since it was saved)
- * send to the open thread's agent. English for the same reason as the change request.
+ * send to the open thread's agent. It stays English: it is a prompt for the agent, not UI copy.
  */
 export function buildReviewRequestMessage(source: ChangeReviewSource, kind: "write" | "update") {
   const name = `«${describeSource(source)}» (source \`${source.key}\`)`;

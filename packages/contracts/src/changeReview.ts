@@ -184,6 +184,14 @@ export const ChangeReviewSource = Schema.Struct({
   /** Barmaja: how many of its steps carry a reviewer comment; unset for none. */
   comments: Schema.optionalKey(PositiveInt),
   approved: Schema.Boolean,
+  /** Barmaja: rejected for its current diff; never set together with `approved`. */
+  rejected: Schema.optionalKey(Schema.Boolean),
+  /** Barmaja: the reviewer pressed Request changes; unset once approved or rejected. */
+  changesRequested: Schema.optionalKey(Schema.Boolean),
+  /** Barmaja: how many of its steps carry a change request; unset for none. */
+  requests: Schema.optionalKey(PositiveInt),
+  /** Barmaja: some of its verdict, requests, comments or note were not sent to an agent yet. */
+  unsentFeedback: Schema.optionalKey(Schema.Boolean),
   /** The thread whose agent last saved this source's review. */
   savedBy: Schema.optionalKey(ThreadId),
   outdated: Schema.optionalKey(Schema.Boolean),
@@ -211,6 +219,7 @@ export const ChangeReviewProgress = Schema.Struct({
   note: Schema.String,
   /** A change id, or `finish` for the summary page. */
   position: Schema.NullOr(Schema.String),
+  /** When the reviewer pressed Request changes; null for not requested. */
   requestedAt: Schema.NullOr(Schema.String),
 });
 export type ChangeReviewProgress = typeof ChangeReviewProgress.Type;
@@ -252,11 +261,40 @@ export const ChangeReviewProgressInput = Schema.Struct({
 });
 export type ChangeReviewProgressInput = typeof ChangeReviewProgressInput.Type;
 
+/** Sets the source's verdict: approved, rejected (Barmaja), or neither when both are false. */
 export const ChangeReviewApproveInput = Schema.Struct({
   ...ChangeReviewSourceInput.fields,
   approved: Schema.Boolean,
+  rejected: Schema.optionalKey(Schema.Boolean),
 });
 export type ChangeReviewApproveInput = typeof ChangeReviewApproveInput.Type;
+
+/** Barmaja: one source's feedback as it went into a message to an agent. */
+export const ChangeReviewSentFeedback = Schema.Struct({
+  sourceKey: TrimmedNonEmptyString,
+  /** The review the requests, comments and note belong to. */
+  reviewDiffHash: TrimmedNonEmptyString,
+  /** `approved:<diff hash>` or `rejected:<diff hash>`, when the verdict was in the message. */
+  verdict: Schema.optionalKey(Schema.String),
+  requests: Schema.Record(Schema.String, Schema.String),
+  comments: Schema.Record(Schema.String, Schema.String),
+  note: Schema.optionalKey(Schema.String),
+});
+export type ChangeReviewSentFeedback = typeof ChangeReviewSentFeedback.Type;
+
+/** Barmaja: the message holding every source's unsent feedback, and what it holds. */
+export const ChangeReviewFeedback = Schema.Struct({
+  /** Empty when nothing is left to send. */
+  text: Schema.String,
+  sources: Schema.Array(ChangeReviewSentFeedback),
+});
+export type ChangeReviewFeedback = typeof ChangeReviewFeedback.Type;
+
+export const ChangeReviewMarkFeedbackSentInput = Schema.Struct({
+  projectId: ProjectId,
+  sources: Schema.Array(ChangeReviewSentFeedback),
+});
+export type ChangeReviewMarkFeedbackSentInput = typeof ChangeReviewMarkFeedbackSentInput.Type;
 
 export const ChangeReviewRequestThreadInput = Schema.Struct({
   projectId: ProjectId,
@@ -465,6 +503,7 @@ export type ChangeReviewReadInput = typeof ChangeReviewReadInput.Type;
 /** One source's saved review and the edits it does not describe yet, for an agent to extend. */
 export const ChangeReviewReadResult = Schema.Struct({
   approved: Schema.Boolean,
+  rejected: Schema.Boolean,
   outdated: Schema.Boolean,
   source: Schema.Struct({
     key: TrimmedNonEmptyString,

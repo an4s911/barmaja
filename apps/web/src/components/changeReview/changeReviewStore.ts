@@ -2,16 +2,31 @@ import { create } from "zustand";
 
 import type { ChangeReviewSession } from "./changeReview.logic";
 
-/** The source each project's panel shows; absent shows the list. */
+/**
+ * The source each project's panel shows; absent shows the list. Opening one also keeps where the
+ * list was scrolled and which source was opened last, so coming back finds the reviewer's place.
+ */
 export const useChangeReviewPanelStore = create<{
   readonly selected: Readonly<Record<string, string>>;
-  readonly select: (panelKey: string, sourceKey: string | null) => void;
+  readonly lastOpened: Readonly<Record<string, string>>;
+  readonly scrollTop: Readonly<Record<string, number>>;
+  readonly select: (panelKey: string, sourceKey: string | null, listScrollTop?: number) => void;
 }>()((set) => ({
   selected: {},
-  select: (panelKey, sourceKey) =>
+  lastOpened: {},
+  scrollTop: {},
+  select: (panelKey, sourceKey, listScrollTop) =>
     set((state) => {
       const { [panelKey]: _previous, ...rest } = state.selected;
-      return { selected: sourceKey === null ? rest : { ...rest, [panelKey]: sourceKey } };
+      if (sourceKey === null) return { selected: rest };
+      return {
+        selected: { ...rest, [panelKey]: sourceKey },
+        lastOpened: { ...state.lastOpened, [panelKey]: sourceKey },
+        scrollTop:
+          listScrollTop === undefined
+            ? state.scrollTop
+            : { ...state.scrollTop, [panelKey]: listScrollTop },
+      };
     }),
 }));
 

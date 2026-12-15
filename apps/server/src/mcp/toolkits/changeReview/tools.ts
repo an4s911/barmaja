@@ -47,7 +47,7 @@ export const ChangeReviewToolkit = Toolkit.make(
     failureMode: "return",
     dependencies,
     description:
-      "Check whether the current diff is approved (`approved`) and whether the review needs updating (`outdated`). Approval does not grant permission to push. Read one source of this project's change review: its saved changes (ids, kinds, titles and parts) and the edits no saved change describes yet, as diff hunks. Use it before t3_change_review_save when asked to write or update a review. `source` is the key from the request, such as `main`, `branch:feature-x` or a pull request key; leave it out for the branch or worktree you work in. Long diffs are cut and marked `truncated`; read the files themselves for the rest.",
+      "Check whether the user approved (`approved`) or rejected (`rejected`) the current diff and whether the review needs updating (`outdated`). Approved means go ahead with exactly that code: push the default branch's unpushed work, merge a branch or worktree into its base, or merge a pull request. Rejected means undo those changes. Before acting on either, read again and act only if it still holds and `outdated` is false. Read one source of this project's change review: its saved changes (ids, kinds, titles and parts) and the edits no saved change describes yet, as diff hunks. Use it before t3_change_review_save when asked to write or update a review. `source` is the key from the request, such as `main` (the default branch, whatever its name), `branch:feature-x` or a pull request key; leave it out for the branch or worktree you work in. Long diffs are cut and marked `truncated`; read the files themselves for the rest.",
     parameters: ChangeReviewReadInput,
     success: ChangeReviewReadResult,
   })
@@ -59,7 +59,7 @@ export const ChangeReviewToolkit = Toolkit.make(
     failureMode: "return",
     dependencies,
     description:
-      "Choose the thread that gets a project's change review requests (Request changes, write or update the review) when the user reviews with no thread open, such as on the standalone review page. `project` is the project's id or name; leave it out for your own project. `thread` defaults to your own thread; send null to clear it, so requests go back to the thread that saved the review.",
+      "Choose the thread that gets a project's change review requests (Send feedback, write or update the review) when the user reviews with no thread open, such as on the standalone review page. `project` is the project's id or name; leave it out for your own project. `thread` defaults to your own thread; send null to clear it, so requests go back to the thread that saved the review.",
     parameters: ChangeReviewSetRequestThreadToolInput,
     success: ChangeReviewSetRequestThreadToolResult,
   })

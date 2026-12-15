@@ -201,6 +201,8 @@ import {
 } from "./review.ts";
 import {
   ChangeReviewApproveInput,
+  ChangeReviewFeedback,
+  ChangeReviewMarkFeedbackSentInput,
   ChangeReviewRequestThreadInput,
   ChangeReviewError,
   ChangeReviewProgressInput,
@@ -611,6 +613,8 @@ export const WS_METHODS = {
   changeReviewRefresh: "changeReview.refresh",
   changeReviewUpdateProgress: "changeReview.updateProgress",
   changeReviewApprove: "changeReview.approve",
+  changeReviewPrepareFeedback: "changeReview.prepareFeedback",
+  changeReviewMarkFeedbackSent: "changeReview.markFeedbackSent",
   changeReviewSetRequestThread: "changeReview.setRequestThread",
   changeReviewAddPullRequest: "changeReview.addPullRequest",
   changeReviewRemovePullRequest: "changeReview.removePullRequest",
@@ -2184,6 +2188,17 @@ const WsChangeReviewApproveRpc = Rpc.make(WS_METHODS.changeReviewApprove, {
   error: ChangeReviewRpcError,
 });
 
+const WsChangeReviewPrepareFeedbackRpc = Rpc.make(WS_METHODS.changeReviewPrepareFeedback, {
+  payload: ChangeReviewProjectInput,
+  success: ChangeReviewFeedback,
+  error: ChangeReviewRpcError,
+});
+
+const WsChangeReviewMarkFeedbackSentRpc = Rpc.make(WS_METHODS.changeReviewMarkFeedbackSent, {
+  payload: ChangeReviewMarkFeedbackSentInput,
+  error: ChangeReviewRpcError,
+});
+
 const WsChangeReviewSetRequestThreadRpc = Rpc.make(WS_METHODS.changeReviewSetRequestThread, {
   payload: ChangeReviewRequestThreadInput,
   error: ChangeReviewRpcError,
@@ -2993,6 +3008,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsChangeReviewRefreshRpc,
   WsChangeReviewUpdateProgressRpc,
   WsChangeReviewApproveRpc,
+  WsChangeReviewPrepareFeedbackRpc,
+  WsChangeReviewMarkFeedbackSentRpc,
   WsChangeReviewSetRequestThreadRpc,
   WsChangeReviewAddPullRequestRpc,
   WsChangeReviewRemovePullRequestRpc,

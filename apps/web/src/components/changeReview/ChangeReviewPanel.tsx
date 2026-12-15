@@ -14,22 +14,27 @@ import type {
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
+  CircleXIcon,
+  FlagIcon,
   FolderGit2Icon,
   GitBranchIcon,
   ListChecksIcon,
   MessageSquareIcon,
   RefreshCwIcon,
+  SendIcon,
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { cn } from "~/lib/utils";
+import { cn, newMessageId } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
+import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Badge } from "../ui/badge";
@@ -39,9 +44,9 @@ import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { ChangeReviewFlow, UncommittedDot } from "./ChangeReviewFlow";
+import { ChangeReviewFlow, flushChangeReviewSaves, UncommittedDot } from "./ChangeReviewFlow";
 import { ChangeReviewPhoneButton } from "./ChangeReviewPhoneButton";
-import { RequestThreadPicker } from "./ChangeReviewRequestTarget";
+import { RequestThreadPicker, useRequestTarget } from "./ChangeReviewRequestTarget";
 import { useChangeReviewPanelStore } from "./changeReviewStore";
 import { useChangeReviewEnabled } from "./useChangeReviewEnabled";
 
@@ -64,8 +69,8 @@ export function ChangeReviewPanel({
   const enabled = useChangeReviewEnabled(environmentId);
   const panelKey = `${environmentId}:${projectId ?? ""}`;
   const selected = useChangeReviewPanelStore((state) => state.selected[panelKey] ?? null);
-  const select = (sourceKey: string | null) =>
-    useChangeReviewPanelStore.getState().select(panelKey, sourceKey);
+  const select = (sourceKey: string | null, listScrollTop?: number) =>
+    useChangeReviewPanelStore.getState().select(panelKey, sourceKey, listScrollTop);
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {!enabled ? (
@@ -88,6 +93,8 @@ export function ChangeReviewPanel({
         <SourceList
           environmentId={environmentId}
           projectId={projectId}
+          panelKey={panelKey}
+          threadRef={threadRef}
           standalone={standalone}
           title={title}
           onSelect={select}
@@ -100,15 +107,19 @@ export function ChangeReviewPanel({
 function SourceList({
   environmentId,
   projectId,
+  panelKey,
+  threadRef,
   standalone,
   title,
   onSelect,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
+  panelKey: string;
+  threadRef: ScopedThreadRef | null;
   standalone: boolean;
   title: ReactNode;
-  onSelect: (sourceKey: string) => void;
+  onSelect: (sourceKey: string, listScrollTop: number) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -126,10 +137,31 @@ function SourceList({
   const removeCommand = useAtomCommand(reviewEnvironment.changeReviewRemovePullRequest, {
     reportFailure: false,
   });
+  const prepareCommand = useAtomCommand(reviewEnvironment.changeReviewPrepareFeedback, {
+    reportFailure: false,
+  });
+  const markSentCommand = useAtomCommand(reviewEnvironment.changeReviewMarkFeedbackSent, {
+    reportFailure: false,
+  });
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [refreshing, setRefreshing] = useState(false);
+  const [sending, setSending] = useState(false);
   const shells = useQuietThreadShells();
   const state = query.data;
   const sources = state?.sources ?? [];
+  // Feedback goes to the open thread, or the one chosen under "Requests go to"; never a guess.
+  const target = useRequestTarget({ environmentId, projectId, threadRef, savedBy: undefined });
+  const unsent = sources.filter((source) => source.unsentFeedback).length;
+  const lastOpened = useChangeReviewPanelStore((store) => store.lastOpened[panelKey] ?? null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const viewport = () => listRef.current?.closest('[data-slot="scroll-area-viewport"]') ?? null;
+  const ready = state !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scrolled list back where the reviewer left it once its rows are on screen
+  useEffect(() => {
+    const top = useChangeReviewPanelStore.getState().scrollTop[panelKey];
+    const element = listRef.current?.closest('[data-slot="scroll-area-viewport"]');
+    if (ready && top !== undefined && element) element.scrollTop = top;
+  }, [ready, panelKey, listRef]);
 
   const failed = (
     title: string,
@@ -149,6 +181,55 @@ function SourceList({
     setRefreshing(false);
     if (result._tag === "Failure") failed(m(msg("The changes could not be refreshed")), result);
   };
+  const sendFeedback = async () => {
+    const thread = target.shell;
+    if (thread === null || sending) return;
+    setSending(true);
+    try {
+      // Text typed just before coming back may still wait out its save delay.
+      await flushChangeReviewSaves();
+      const prepared = await prepareCommand({ environmentId, input: { projectId } });
+      if (prepared._tag === "Failure") {
+        failed(m(msg("Could not send the feedback")), prepared);
+        return;
+      }
+      if (prepared.value.text.length === 0) {
+        toastManager.add({ type: "info", title: m(msg("Nothing new to send")) });
+        return;
+      }
+      const sent = await startTurn({
+        environmentId: thread.environmentId,
+        input: {
+          threadId: thread.id,
+          message: {
+            messageId: newMessageId(),
+            role: "user",
+            text: prepared.value.text,
+            attachments: [],
+          },
+          runtimeMode: thread.runtimeMode,
+          interactionMode: thread.interactionMode,
+          dispatchMode: "queue",
+          createdAt: new Date().toISOString(),
+        },
+      });
+      if (sent._tag === "Failure") {
+        failed(m(msg("Could not send the feedback")), sent);
+        return;
+      }
+      const marked = await markSentCommand({
+        environmentId,
+        input: { projectId, sources: prepared.value.sources },
+      });
+      if (marked._tag === "Failure") {
+        failed(m(msg("The feedback was sent, but it may show as unsent")), marked);
+        return;
+      }
+      toastManager.add({ type: "success", title: m(msg("Feedback sent to the agent")) });
+    } finally {
+      setSending(false);
+    }
+  };
   const remove = async (source: ChangeReviewSource) => {
     if (!source.pullRequest) return;
     const { title: _title, url: _url, ...pullRequest } = source.pullRequest;
@@ -156,7 +237,7 @@ function SourceList({
     if (result._tag === "Failure") failed(m(msg("The pull request could not be removed")), result);
   };
 
-  const open = sources.filter((source) => !source.approved);
+  const open = sources.filter((source) => !source.approved && !source.rejected);
   const groups: Array<{ id: string; title: string; sources: ReadonlyArray<ChangeReviewSource> }> = [
     {
       id: "main",
@@ -178,6 +259,11 @@ function SourceList({
       title: gt`Approved`,
       sources: sources.filter((source) => source.approved),
     },
+    {
+      id: "rejected",
+      title: gt`Rejected`,
+      sources: sources.filter((source) => source.rejected),
+    },
   ];
 
   return (
@@ -189,6 +275,28 @@ function SourceList({
             <T>Change review</T>
           </span>
         )}
+        {canOperate && sources.length > 0 ? (
+          <Tooltip>
+            <TooltipTrigger render={<span />}>
+              <Button
+                size="sm"
+                variant={unsent > 0 && target.shell !== null ? "default" : "outline"}
+                disabled={unsent === 0 || target.shell === null || sending}
+                onClick={() => void sendFeedback()}
+              >
+                {sending ? <Spinner /> : <SendIcon />}
+                {gt`Send feedback (${{ count: unsent }})`}
+              </Button>
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">
+              {target.shell === null
+                ? gt`Choose a thread under Requests go to, to send feedback to its agent.`
+                : unsent === 0
+                  ? gt`Nothing new to send. Approvals, rejections, requests, comments and notes show up here.`
+                  : gt`Sends everything not sent yet to ${{ thread: target.shell.title }} in one message.`}
+            </TooltipPopup>
+          </Tooltip>
+        ) : null}
         {standalone ? null : <ChangeReviewPhoneButton environmentId={environmentId} />}
         {canOperate ? (
           <Tooltip>
@@ -228,7 +336,7 @@ function SourceList({
         </div>
       ) : null}
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-5 px-2 py-3">
+        <div ref={listRef} className="flex flex-col gap-5 px-2 py-3">
           {state?.error !== undefined ? (
             <p className="px-2 text-sm text-muted-foreground">{state.error}</p>
           ) : null}
@@ -265,7 +373,8 @@ function SourceList({
                     <SourceRow
                       key={source.key}
                       source={source}
-                      onOpen={() => onSelect(source.key)}
+                      lastOpened={source.key === lastOpened}
+                      onOpen={() => onSelect(source.key, viewport()?.scrollTop ?? 0)}
                       onRemove={
                         source.kind === "pull-request" && canOperate
                           ? () => void remove(source)
@@ -285,6 +394,9 @@ function SourceList({
 function SourceIcon({ source }: { source: ChangeReviewSource }) {
   const className = "size-4 shrink-0 text-muted-foreground";
   if (source.approved) return <CheckIcon className={cn(className, "text-success-foreground")} />;
+  if (source.rejected) {
+    return <CircleXIcon className={cn(className, "text-destructive-foreground")} />;
+  }
   switch (source.kind) {
     case "main":
       return <UploadIcon className={className} />;
@@ -301,16 +413,24 @@ function SourceIcon({ source }: { source: ChangeReviewSource }) {
 
 function SourceRow({
   source,
+  lastOpened,
   onOpen,
   onRemove,
 }: {
   source: ChangeReviewSource;
+  lastOpened: boolean;
   onOpen: () => void;
   onRemove: (() => void) | undefined;
 }) {
   const gt = useGT();
   return (
-    <div className="group relative flex items-center rounded-lg hover:bg-accent">
+    <div
+      className={cn(
+        "group relative flex items-center rounded-lg",
+        // The source opened last keeps a faint tint, in a different hue from hover.
+        lastOpened ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-accent",
+      )}
+    >
       <button
         type="button"
         // A list row that opens the review, not a button look.
@@ -343,6 +463,9 @@ function SourceRow({
             </span>
             <ReviewBadge source={source} />
             {source.comments ? <CommentCount count={source.comments} /> : null}
+            {source.requests || source.changesRequested ? (
+              <RequestCount count={source.requests ?? 0} />
+            ) : null}
           </span>
         </span>
       </button>
@@ -377,7 +500,7 @@ function ReviewBadge({ source }: { source: ChangeReviewSource }) {
         {source.review === "agent" ? gt`Saved by agent` : gt`Generated`}
       </Badge>
       {source.outdated ? <Badge variant="warning">{gt`Outdated`}</Badge> : null}
-      {source.unviewed > 0 && !source.approved ? (
+      {source.unviewed > 0 && !source.approved && !source.rejected ? (
         <span className="font-medium text-foreground tabular-nums">
           {gt`${plural(
             { count: source.unviewed },
@@ -406,6 +529,27 @@ function CommentCount({ count }: { count: number }) {
             other: part`${{ count }} comments`,
           },
         )}`}
+      </span>
+    </span>
+  );
+}
+
+function RequestCount({ count }: { count: number }) {
+  const gt = useGT();
+  return (
+    <span className="inline-flex items-center gap-1 tabular-nums">
+      <FlagIcon aria-hidden className="size-3" />
+      {count > 0 ? <span aria-hidden>{count}</span> : null}
+      <span className="sr-only">
+        {count > 0
+          ? gt`${plural(
+              { count },
+              {
+                one: part`${{ count }} change request`,
+                other: part`${{ count }} change requests`,
+              },
+            )}`
+          : gt`Changes requested`}
       </span>
     </span>
   );
