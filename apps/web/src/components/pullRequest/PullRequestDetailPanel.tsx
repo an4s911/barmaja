@@ -87,7 +87,10 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { PullRequestStackMenu } from "./PullRequestStackMenu";
 import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  pullRequestAuthenticationSettingsProvider,
+  sourceControlClients,
+} from "@t3tools/client-runtime/source-control-clients";
 import { PullRequestThreadLinks } from "./PullRequestThreadLinks";
 import { ChangeReviewPullRequestButton } from "../changeReview/ChangeReviewPullRequestButton";
 import { vcsEnvironment } from "~/state/vcs";
@@ -1784,6 +1787,9 @@ export function PullRequestDetailPanel({
     );
   }
 
+  const detailFailure = detailQuery.failure;
+  const settingsProvider = pullRequestAuthenticationSettingsProvider(detailFailure);
+
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col bg-background">
       {threadPickerOpen && detail ? (
@@ -2277,18 +2283,14 @@ export function PullRequestDetailPanel({
                         : gt`${plural(
                             { count: detail.commentCount },
                             {
-                              one: part`${{ formatted: detail.commentCount.toLocaleString() }} comment`,
-                              other: part`${{ formatted: detail.commentCount.toLocaleString() }} comments`,
+                              one: part`${{ formatted: formatCount(detail.commentCount) }} comment`,
+                              other: part`${{ formatted: formatCount(detail.commentCount) }} comments`,
                             },
                           )}`
                     }
                   >
                     <MessageSquareIcon aria-hidden className="size-3" />
-                    {activityError
-                      ? "-"
-                      : activityPending
-                        ? "…"
-                        : detail.commentCount.toLocaleString()}
+                    {activityError ? "-" : activityPending ? "…" : formatCount(detail.commentCount)}
                   </span>
                   <span
                     className="inline-flex items-center gap-1"
@@ -2298,8 +2300,8 @@ export function PullRequestDetailPanel({
                         : gt`${plural(
                             { count: detail.commits.length },
                             {
-                              one: part`${{ formatted: detail.commits.length.toLocaleString() }} commit`,
-                              other: part`${{ formatted: detail.commits.length.toLocaleString() }} commits`,
+                              one: part`${{ formatted: formatCount(detail.commits.length) }} commit`,
+                              other: part`${{ formatted: formatCount(detail.commits.length) }} commits`,
                             },
                           )}`
                     }
@@ -2309,7 +2311,7 @@ export function PullRequestDetailPanel({
                       ? "-"
                       : activityPending
                         ? "…"
-                        : detail.commits.length.toLocaleString()}
+                        : formatCount(detail.commits.length)}
                   </span>
                   {detail.reviewDecision ? (
                     <PullRequestReviewDecisionGlyph decision={detail.reviewDecision} labeled />
@@ -2321,13 +2323,13 @@ export function PullRequestDetailPanel({
                       )}
                     >
                       <PullRequestReviewOutcomeIcon outcome="approved" className="size-3" />
-                      <span aria-hidden>{approvalCount.toLocaleString()}</span>
+                      <span aria-hidden>{formatCount(approvalCount)}</span>
                       <span className="sr-only">
                         {gt`${plural(
                           { count: approvalCount },
                           {
-                            one: part`${{ formatted: approvalCount.toLocaleString() }} approval`,
-                            other: part`${{ formatted: approvalCount.toLocaleString() }} approvals`,
+                            one: part`${{ formatted: formatCount(approvalCount) }} approval`,
+                            other: part`${{ formatted: formatCount(approvalCount) }} approvals`,
                           },
                         )}`}
                       </span>
@@ -2386,7 +2388,7 @@ export function PullRequestDetailPanel({
       >
         {detailQuery.error && !detail ? (
           <PullRequestsUnavailableState
-            {...(isPullRequestNotFound(detailQuery.failure)
+            {...(isPullRequestNotFound(detailFailure)
               ? {
                   title: gt`${select(
                     { term: changeRequestTermKind(terminology) },
@@ -2406,6 +2408,7 @@ export function PullRequestDetailPanel({
                   )}, or this account can't see it.`,
                 }
               : { error: detailQuery.error })}
+            {...(settingsProvider === undefined ? {} : { settingsEnvironmentId: environmentId })}
             refreshing={detailQuery.isPending}
             onRetry={refreshDetail}
             {...(unavailableHostUrl
