@@ -39,9 +39,11 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { ScrollArea } from "../ui/scroll-area";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
+import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ChangeReviewFlow, flushChangeReviewSaves, UncommittedDot } from "./ChangeReviewFlow";
@@ -91,6 +93,7 @@ export function ChangeReviewPanel({
         />
       ) : (
         <SourceList
+          key={panelKey}
           environmentId={environmentId}
           projectId={projectId}
           panelKey={panelKey}
@@ -145,6 +148,8 @@ function SourceList({
   });
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [refreshing, setRefreshing] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
   const shells = useQuietThreadShells();
   const state = query.data;
@@ -184,6 +189,7 @@ function SourceList({
   const sendFeedback = async () => {
     const thread = target.shell;
     if (thread === null || sending) return;
+    const note = noteRef.current?.value.trim();
     setSending(true);
     try {
       // Text typed just before coming back may still wait out its save delay.
@@ -204,7 +210,7 @@ function SourceList({
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: prepared.value.text,
+            text: note ? `${note}\n\n${prepared.value.text}` : prepared.value.text,
             attachments: [],
           },
           runtimeMode: thread.runtimeMode,
@@ -217,6 +223,7 @@ function SourceList({
         failed(m(msg("Could not send the feedback")), sent);
         return;
       }
+      setFeedbackOpen(false);
       const marked = await markSentCommand({
         environmentId,
         input: { projectId, sources: prepared.value.sources },
@@ -283,28 +290,59 @@ function SourceList({
           </span>
         )}
         {canOperate && sources.length > 0 ? (
-          <Tooltip>
-            <TooltipTrigger render={<span />}>
-              <Button
-                size="sm"
-                variant={unsent > 0 && target.shell !== null ? "default" : "outline"}
-                disabled={unsent === 0 || target.shell === null || sending}
-                aria-label={gt`Send feedback (${{ count: unsent }})`}
-                onClick={() => void sendFeedback()}
-              >
-                {sending ? <Spinner /> : <SendIcon />}
-                <span className="hidden @lg:inline">{gt`Send feedback (${{ count: unsent }})`}</span>
-                <span className="tabular-nums @lg:hidden">{unsent}</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">
-              {target.shell === null
-                ? gt`Choose a thread under Requests go to, to send feedback to its agent.`
-                : unsent === 0
-                  ? gt`Nothing new to send. Approvals, rejections, requests, comments and notes show up here.`
-                  : gt`Sends everything not sent yet to ${{ thread: target.shell.title }} in one message.`}
-            </TooltipPopup>
-          </Tooltip>
+          <Popover open={feedbackOpen} onOpenChange={setFeedbackOpen}>
+            <Tooltip>
+              <TooltipTrigger render={<span />}>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      size="sm"
+                      variant={unsent > 0 && target.shell !== null ? "default" : "outline"}
+                      aria-label={gt`Send feedback (${{ count: unsent }})`}
+                    />
+                  }
+                  disabled={unsent === 0 || target.shell === null || sending}
+                >
+                  {sending ? <Spinner /> : <SendIcon />}
+                  <span className="hidden @lg:inline">{gt`Send feedback (${{ count: unsent }})`}</span>
+                  <span className="tabular-nums @lg:hidden">{unsent}</span>
+                </PopoverTrigger>
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                {target.shell === null
+                  ? gt`Choose a thread under Requests go to, to send feedback to its agent.`
+                  : unsent === 0
+                    ? gt`Nothing new to send. Approvals, rejections, requests, comments and notes show up here.`
+                    : gt`Sends everything not sent yet to ${{ thread: target.shell.title }} in one message.`}
+              </TooltipPopup>
+            </Tooltip>
+            <PopoverPopup align="end" width="md" initialFocus={noteRef}>
+              <div className="flex flex-col gap-3">
+                <PopoverTitle>
+                  <T>Send feedback</T>
+                </PopoverTitle>
+                <Textarea
+                  ref={noteRef}
+                  aria-label={gt`Add a note (optional)`}
+                  placeholder={gt`Add a note (optional)`}
+                  disabled={sending}
+                />
+                <div className="flex justify-end gap-2">
+                  <PopoverClose render={<Button size="sm" variant="ghost" />} disabled={sending}>
+                    <T>Cancel</T>
+                  </PopoverClose>
+                  <Button
+                    size="sm"
+                    disabled={unsent === 0 || target.shell === null || sending}
+                    onClick={() => void sendFeedback()}
+                  >
+                    {sending ? <Spinner /> : <SendIcon />}
+                    <T>Send</T>
+                  </Button>
+                </div>
+              </div>
+            </PopoverPopup>
+          </Popover>
         ) : null}
         {standalone ? null : <ChangeReviewPhoneButton environmentId={environmentId} />}
         {canOperate ? (

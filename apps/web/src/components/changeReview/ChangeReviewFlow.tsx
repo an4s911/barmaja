@@ -1197,6 +1197,20 @@ function fitHeight(size: ImageSize | undefined, viewportHeight = 33) {
     : { maxWidth: `calc(${viewportHeight}vh * ${size.width / size.height})` };
 }
 
+function scrollsVertically(shot: Shot) {
+  return shot.image?.clip !== true && shot.size !== undefined && shot.size.height > shot.size.width;
+}
+
+function frameWidth(shot: Shot, viewportHeight = 33) {
+  const fit = fitHeight(shot.size, viewportHeight);
+  if (!shot.size || !fit || shot.image?.clip) return fit;
+  // Allow for the frame's two one-pixel borders.
+  const naturalWidth = shot.size.width + 2;
+  return {
+    maxWidth: scrollsVertically(shot) ? naturalWidth : `min(${naturalWidth}px, ${fit.maxWidth})`,
+  };
+}
+
 /** The area shown in the close-up: the marked box with room around it, kept inside the capture. */
 function closeUpArea(box: ChangeReviewBox, size: ImageSize): ChangeReviewBox {
   const pad = Math.max(24, Math.max(box.width, box.height) * 0.35);
@@ -1404,9 +1418,6 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
       </figure>
     );
   }
-  const sizes = [before, after].flatMap((shot) => (shot.size === undefined ? [] : [shot.size]));
-  // Phone captures sit side by side even in a narrow panel, so the pair stays in one view.
-  const tall = sizes.length > 0 && sizes.every((size) => size.height > size.width * 1.2);
   const hasBoxes = before.image?.box !== undefined || after.image?.box !== undefined;
   const closeUp = hasBoxes && view === "close";
   const changeWord =
@@ -1450,7 +1461,7 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
       <div
         className={cn(
           "grid items-start",
-          tall || closeUp ? "grid-cols-2 gap-4 @xl:gap-6" : "grid-cols-1 gap-6 @xl:grid-cols-2",
+          closeUp ? "grid-cols-2 gap-4 @xl:gap-6" : "grid-cols-1 gap-6 @xl:grid-cols-2",
         )}
       >
         <StageColumn
@@ -1616,7 +1627,7 @@ function StageColumn({
   return (
     <div
       className="mx-auto flex w-full min-w-0 flex-col gap-2.5"
-      style={fitHeight(area ?? (closeUp ? undefined : shot.size))}
+      style={closeUp ? fitHeight(area) : frameWidth(shot)}
     >
       <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <StageLine dashed={side === "before"} />
@@ -1712,17 +1723,19 @@ function ShotFrame({
             />
           </div>
         ) : (
-          <div className="relative">
-            <Screenshot
-              shot={shot}
-              image={shot.image}
-              clip={clip}
-              onOpen={onOpen}
-              className="block h-auto w-full"
-            />
-            {box !== undefined && shot.size !== undefined ? (
-              <Marker side={side} box={box} size={shot.size} />
-            ) : null}
+          <div className={scrollsVertically(shot) ? "max-h-[33vh] overflow-y-auto" : undefined}>
+            <div className="relative">
+              <Screenshot
+                shot={shot}
+                image={shot.image}
+                clip={clip}
+                onOpen={onOpen}
+                className="block h-auto w-full"
+              />
+              {box !== undefined && shot.size !== undefined ? (
+                <Marker side={side} box={box} size={shot.size} />
+              ) : null}
+            </div>
           </div>
         )}
       </div>
@@ -1746,10 +1759,7 @@ function SingleShot({
 }) {
   const clip = useClip();
   return (
-    <div
-      className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-2.5"
-      style={fitHeight(shot.size)}
-    >
+    <div className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-2.5" style={frameWidth(shot)}>
       <ShotFrame
         side={side}
         shot={shot}
@@ -1908,7 +1918,7 @@ function LinkPreview({
         </p>
       )}
       {shot.image === undefined ? null : (
-        <div className="mx-auto w-full" style={fitHeight(shot.size, 40)}>
+        <div className="mx-auto w-full" style={frameWidth(shot, 40)}>
           <ShotFrame
             side="after"
             shot={shot}
