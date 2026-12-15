@@ -17,9 +17,8 @@
 
 ## What this fork is
 
-- The `anas` branch is upstream's nightly plus a few personal changes.
-- Every 2 hours it merges in the newest upstream nightly and publishes a Linux AppImage under [Releases](https://github.com/an4s911/barmaja/releases). Releases are versioned `<upstream nightly>.anas.<n>`.
-- `main` mirrors upstream unchanged.
+- `main` is Barmaja's default branch. It tracks T3 Code's nightly releases and includes the fork's changes.
+- An hourly check merges new upstream nightlies into `main`. Pushes to `main` publish a Linux AppImage under [Releases](https://github.com/an4s911/barmaja/releases) after checks pass. Versions use `<upstream nightly>.barmaja.<n>`.
 
 See [what's different from upstream](FORK_CHANGES.md) for every feature and branding change.
 

@@ -1,19 +1,19 @@
 name: Fork sync and release
 
-# Personal fork automation (an4s911/barmaja, branch `anas`).
-# - sync: every hour, merges the newest upstream nightly tag into `anas` and
+# Personal fork automation (an4s911/barmaja, branch `main`).
+# - sync: every hour, merges the newest upstream nightly tag into `main` and
 #   pushes it with SYNC_TOKEN (a PAT, because GITHUB_TOKEN cannot push upstream's
 #   workflow files). Merging keeps fork commits and their signatures untouched.
 #   That push starts `build`. A conflict opens a `sync-conflict` issue instead.
-# - build: every push to `anas` builds the Linux AppImage and publishes
-#   v<upstream nightly>.anas.<n> as a prerelease, which the app's updater reads.
+# - build: every push to `main` builds the Linux AppImage and publishes
+#   v<upstream nightly>.barmaja.<n> as a prerelease, which the app's updater reads.
 
 on:
   schedule:
     - cron: "0 */1 * * *"
   workflow_dispatch:
   push:
-    branches: [anas]
+    branches: [main]
 
 concurrency:
   group: fork-${{ github.event_name == 'push' && 'build' || 'sync' }}
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           # Sparse checkout makes Git fetch missing merge inputs from the fork, which may not have them.
-          ref: anas
+          ref: main
           fetch-depth: 0
           token: ${{ secrets.SYNC_TOKEN }}
 
@@ -50,7 +50,7 @@ jobs:
           git remote add upstream "$UPSTREAM"
           git fetch --quiet --no-tags upstream '+refs/tags/v*:refs/tags/v*'
 
-          latest="$(git tag -l 'v*-nightly.*' | grep -v '\.anas\.' | sort -V | tail -1)"
+          latest="$(git tag -l 'v*-nightly.*' | grep -Ev '\.(anas|barmaja)\.' | sort -V | tail -1)"
           current="$(.github/scripts/fork-base.sh HEAD)"
           echo "Current base: $current, newest upstream nightly: $latest"
           if [[ "$latest" == "$current" ]]; then
@@ -59,7 +59,7 @@ jobs:
           fi
 
           if git merge --no-ff --no-edit -m "chore(fork): merge upstream $latest" "$latest"; then
-            git push origin anas
+            git push origin main
             echo "Merged $latest and pushed; the push starts the build."
             exit 0
           fi
@@ -70,11 +70,11 @@ jobs:
           git merge --abort
 
           gh label create sync-conflict --color FBCA04 --description "Upstream sync needs a manual merge" --force
-          body="Merging \`$latest\` into \`anas\` (based on \`$current\`) hit conflicts. Nothing was published.
+          body="Merging \`$latest\` into \`main\` (based on \`$current\`) hit conflicts. Nothing was published.
 
           Fix locally:
           \`\`\`sh
-          git fetch upstream --tags && git checkout anas && git pull
+          git fetch upstream --tags && git checkout main && git pull
           git merge $latest
           # resolve, git commit, then: git push
           \`\`\`
@@ -109,8 +109,8 @@ jobs:
           git fetch --quiet --no-tags "$UPSTREAM" '+refs/tags/v*:refs/tags/v*'
           git fetch --quiet --tags origin
           base="$(.github/scripts/fork-base.sh HEAD)"
-          last="$(git tag -l "$base.anas.*" | sed "s/^$base\.anas\.//" | sort -n | tail -1)"
-          version="${base#v}.anas.$(( ${last:-0} + 1 ))"
+          last="$(git tag -l "$base.barmaja.*" | awk -F. '$NF ~ /^[0-9]+$/ { print $NF }' | sort -n | tail -1)"
+          version="${base#v}.barmaja.$(( ${last:-0} + 1 ))"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Building $version"
 

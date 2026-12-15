@@ -1,6 +1,6 @@
 # Working on Barmaja (agents)
 
-This checkout is **Barmaja**, an unofficial personal fork of T3 Code. Branch `anas` is the upstream nightly plus fork commits. The remote `origin` points to `an4s911/barmaja` and `upstream` points to `pingdotgg/t3code`. These rules apply on top of `AGENTS.md`.
+This checkout is **Barmaja**, an unofficial personal fork of T3 Code. Branch `main` is the upstream nightly plus fork commits. The remote `origin` points to `an4s911/barmaja` and `upstream` points to `pingdotgg/t3code`. These rules apply on top of `AGENTS.md`.
 
 ## Commits
 
@@ -24,4 +24,4 @@ This checkout is **Barmaja**, an unofficial personal fork of T3 Code. Branch `an
 
 ## Releases
 
-Pushing to `anas` builds and publishes the next `v<upstream nightly>.anas.<n>` release. Do not create releases or tags by hand.
+Pushing to `main` builds and publishes the next `v<upstream nightly>.barmaja.<n>` release. Do not create releases or tags by hand.

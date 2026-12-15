@@ -10,11 +10,11 @@ set -euo pipefail
 
 version="$1"
 head="$2"
-base="v${version%.anas.*}"
+base="v${version%.*.*}"
 repo="${GITHUB_REPOSITORY:-an4s911/barmaja}"
 
-prev="$(git tag -l 'v*.anas.*' | grep -vxF "v$version" | sort -V | tail -1 || true)"
-prev_base="${prev%.anas.*}"
+prev="$(git tag -l 'v*.anas.*' 'v*.barmaja.*' | grep -vxF "v$version" | sort -V | tail -1 || true)"
+prev_base="${prev%.*.*}"
 
 # subject<US>author<US>short sha<US>release note, oldest first.
 commits() {
@@ -79,7 +79,7 @@ upstream_tags=()
 if [[ -n "$prev" && "$base" != "$prev_base" ]]; then
   while read -r tag; do
     [[ -n "$tag" ]] && upstream_tags+=("$tag")
-  done < <(git tag -l 'v*-nightly.*' | grep -v '\.anas\.' | sort -rV |
+  done < <(git tag -l 'v*-nightly.*' | grep -Ev '\.(anas|barmaja)\.' | sort -rV |
     awk -v base="$base" -v prev="$prev_base" '$0 == base { on = 1 } $0 == prev { exit } on')
 elif [[ -z "$prev" ]]; then
   upstream_tags=("$base")
@@ -159,4 +159,4 @@ done
 echo
 echo "</details>"
 echo
-echo "Barmaja is an unofficial fork based on the T3 Code source code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. See [what's different from upstream](https://github.com/$repo/blob/anas/.github/FORK_CHANGES.md)."
+echo "Barmaja is an unofficial fork based on the T3 Code source code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. See [what's different from upstream](https://github.com/$repo/blob/main/.github/FORK_CHANGES.md)."

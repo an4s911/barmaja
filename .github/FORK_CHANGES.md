@@ -2,7 +2,7 @@
 
 Everything Barmaja changes relative to the upstream [T3 Code](https://github.com/pingdotgg/t3code) nightly it is built from. Anything not listed here behaves exactly like upstream.
 
-To see the exact code difference, compare the `anas` branch with the upstream nightly tag it sits on: `git log <upstream nightly tag>..anas`.
+To see the exact code difference, compare the `main` branch with the upstream nightly tag it sits on: `git log <upstream nightly tag>..main`.
 
 ## Features
 
@@ -76,7 +76,7 @@ Remove the line, or set it to `false`, to turn it off again.
 
 ## Releases and updates
 
-- Versions are the upstream nightly plus a suffix: `<upstream nightly>.anas.<n>`, for example `0.1.16-nightly.20261209.5954.anas.3`. These still count as nightly builds.
+- New releases use `<upstream nightly>.barmaja.<n>`, for example `0.1.17-nightly.20261215.6275.barmaja.1`. Both these and earlier `.anas.<n>` releases use the nightly update channel.
 - Update highlights show a bold title and a description, even when a separate co-author credit follows the release note. Identical highlights appear once.
 - The in-app updater reads [Barmaja releases](https://github.com/an4s911/barmaja/releases). The sync warning and release notes default to the renamed repository, `an4s911/barmaja`.
 - T3 Connect uses upstream's public production settings, so sign-in and remote access work as upstream.
@@ -84,9 +84,9 @@ Remove the line, or set it to `false`, to turn it off again.
 
 ## Automation
 
-- [`.github/workflows/anas-fork.yml`](workflows/anas-fork.yml) runs every hour. When upstream publishes a new nightly, it merges it into `anas` and pushes. The sync uses a full checkout so Git has the file history it needs for the merge. Only merge conflicts open a `sync-conflict` issue.
-- On pushes to `anas`, the workflow runs upstream’s `vp run check`. A failed check blocks the release.
-- Once the check passes, the workflow builds the AppImage and publishes the next `.anas.<n>` release, which closes any open conflict issue.
+- [`.github/workflows/anas-fork.yml`](workflows/anas-fork.yml) runs every hour. When upstream publishes a new nightly, it merges it into `main` and pushes. The sync uses a full checkout so Git has the file history it needs for the merge. Only merge conflicts open a `sync-conflict` issue.
+- On pushes to `main`, the workflow runs upstream’s `vp run check`. A failed check blocks the release.
+- Once the check passes, the workflow builds the AppImage and publishes the next `.barmaja.<n>` release, which closes any open conflict issue.
 - Upstream's own workflows are disabled in this repo.
 
 ## Not changed
