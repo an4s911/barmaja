@@ -451,6 +451,7 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
 import { ChatRightPanel } from "./chat/ChatRightPanel";
+import { ChangeReviewKeepAlive } from "./changeReview/ChangeReviewKeepAlive";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
@@ -4830,6 +4831,16 @@ export default function ChatView(props: ChatViewProps) {
           sideChatDisabledReason={sideChatDisabledReason}
         >
           {rightPanelContent}
+          {rightPanelOpen &&
+          changeReviewEnabled &&
+          activeThread.projectId !== null &&
+          renderedRightPanelSurface?.kind !== "change-review" &&
+          renderedRightPanelSurfaces.some((surface) => surface.kind === "change-review") ? (
+            <ChangeReviewKeepAlive
+              environmentId={activeThread.environmentId}
+              projectId={activeThread.projectId}
+            />
+          ) : null}
         </ChatRightPanel>
       ) : null}
 
