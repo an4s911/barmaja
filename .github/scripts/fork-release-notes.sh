@@ -18,8 +18,18 @@ prev_base="${prev%.anas.*}"
 
 # subject<US>author<US>short sha<US>release note, oldest first.
 commits() {
-  git log --reverse --no-merges \
-    --format='%s%x1f%an%x1f%h%x1f%(trailers:key=Release-note,valueonly,separator=%x20)' "$1"
+  # A blank line before Co-Authored-By puts Release-note outside Git's final trailer block.
+  git log --reverse --no-merges -z --format='%s%x1f%an%x1f%h%x1f%n%b' "$1" |
+    awk -v RS='\0' -F '\n' '{
+      note = ""
+      for (i = 2; i <= NF; i++) {
+        if (tolower($i) ~ /^release-note:[[:space:]]*[^|[:space:]][^|]*\|[[:space:]]*[^[:space:]]/) {
+          note = $i
+          sub(/^[^:]+:[[:space:]]*/, "", note)
+        }
+      }
+      print $1 note
+    }'
 }
 
 current="$(commits "$base..$head")"
@@ -47,10 +57,11 @@ while IFS=$'\x1f' read -r subject author sha note; do
     detail="${note#*|}"
     label="$(sed -E 's/^ +| +$//g; s/\.$//' <<<"$label")"
     detail="$(sed -E 's/^ +| +$//g' <<<"$detail")"
-    highlights+=("- **$label.** $detail")
+    highlight="- **$label.** $detail"
+    grep -qxF -- "$highlight" <<<"$(printf '%s\n' "${highlights[@]:-}")" || highlights+=("$highlight")
   elif [[ "$type" == feat ]]; then
     label="$(sed -E 's/^[a-z]+(\([^)]*\))?!?: //; s/^./\U&/; s/\.$//' <<<"$subject")"
-    highlights+=("- **$label.**")
+    highlights+=("- $label.")
   elif [[ "$type" == fix ]]; then
     fixes=$((fixes + 1))
   else
