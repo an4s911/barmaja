@@ -25,3 +25,7 @@ See [what's different from upstream](FORK_CHANGES.md) for every feature and bran
 For the official app, use [t3.codes](https://t3.codes) or [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code).
 
 The source code is MIT licensed (see [LICENSE](../LICENSE)). The license does not cover T3 Tools' trademarks.
+
+## Upgrading from older versions
+
+Builds with `.anas` in the version can't recognize the new `.barmaja` versions. Download the latest `Barmaja-x86_64.AppImage` from [Releases](https://github.com/an4s911/barmaja/releases), quit Barmaja, and replace your AppImage. Make the new file executable and open it. Future nightly updates will appear in the app.

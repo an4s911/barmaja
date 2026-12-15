@@ -76,7 +76,7 @@ Remove the line, or set it to `false`, to turn it off again.
 
 ## Releases and updates
 
-- New releases use `<upstream nightly>.barmaja.<n>`, for example `0.1.17-nightly.20261215.6275.barmaja.1`. Both these and earlier `.anas.<n>` releases use the nightly update channel.
+- New releases use `<upstream nightly>.barmaja.<n>`, for example `0.1.17-nightly.20261215.6275.barmaja.1`. If you're on an older `.anas.<n>` release, [replace the AppImage once](README.md#upgrading-from-older-versions) to keep receiving nightly updates.
 - Update highlights show a bold title and a description, even when a separate co-author credit follows the release note. Identical highlights appear once.
 - The in-app updater reads [Barmaja releases](https://github.com/an4s911/barmaja/releases). The sync warning and release notes default to the renamed repository, `an4s911/barmaja`.
 - T3 Connect uses upstream's public production settings, so sign-in and remote access work as upstream.
