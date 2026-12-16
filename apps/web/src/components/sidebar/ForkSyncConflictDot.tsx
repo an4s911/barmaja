@@ -28,7 +28,7 @@ async function fetchConflictIssueUrl(): Promise<string | null> {
 
 /**
  * Fork-only, for the fork's maintainer: a yellow dot on the update button while the upstream sync has an open conflict issue.
- * Hidden opt-in: set `forkSyncWarningsEnabled: true` in the desktop client-settings.json.
+ * Opt in under Settings → Barmaja in the desktop app.
  */
 export function ForkSyncConflictDot() {
   const gt = useGT();

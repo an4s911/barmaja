@@ -35,6 +35,7 @@ import {
   SmartphoneIcon,
   WrenchIcon,
   XIcon,
+  BlocksIcon,
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -125,6 +126,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/labs": FlaskConicalIcon,
   "/settings/about": InfoIcon,
   "/settings/archived": ArchiveIcon,
+  "/settings/barmaja": BlocksIcon,
 };
 
 // Detail pages without a nav entry highlight the page that links to them.

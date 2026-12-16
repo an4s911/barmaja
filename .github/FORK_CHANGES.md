@@ -8,13 +8,13 @@ To see the exact code difference, compare the `main` branch with the upstream ni
 
 ### Pinch to zoom
 
-A **Pinch to zoom** setting (Settings → Appearance → Interface → Advanced, desktop app only, off by default). When on, pinching on a touchpad or touchscreen zooms the app in place, like pinch zoom in a browser: the page is magnified around your fingers without reflowing, up to 5x. It works in the main window, thread pop-outs, and Browser panel pages, and is separate from **Ctrl+=** app zoom. Upstream keeps pinch zoom off (Electron's default).
+A **Pinch to zoom** setting (Settings → Barmaja, desktop app only, off by default). When on, pinching on a touchpad or touchscreen zooms the app in place, like pinch zoom in a browser: the page is magnified around your fingers without reflowing, up to 5x. It works in the main window, thread pop-outs, and Browser panel pages, and is separate from **Ctrl+=** app zoom. Upstream keeps pinch zoom off (Electron's default).
 
 While the setting is on, the background grain uses a pre-rendered image of the same noise (`apps/web/src/assets/surface-grain-*.webp`) instead of upstream's SVG noise filter, which Chromium had to redraw each time the zoom crossed a level, freezing the pinch for about 300 ms. It looks the same. With the setting off, upstream's grain is untouched.
 
 ### Middle-click autoscroll
 
-A **Middle-click autoscroll** setting (Settings → Appearance → Interface → Advanced, desktop app only, off by default). When on, middle-click empty space in a thread or a Browser panel page, then move the mouse to scroll, like Chrome on Windows. It turns on Chromium's `MiddleClickAutoscroll` Blink feature, which Chromium reads only at launch, so the change takes effect after a restart.
+A **Middle-click autoscroll** setting (Settings → Barmaja, desktop app only, off by default). When on, middle-click empty space in a thread or a Browser panel page, then move the mouse to scroll, like Chrome on Windows. It turns on Chromium's `MiddleClickAutoscroll` Blink feature, which Chromium reads only at launch, so the change takes effect after a restart.
 
 ### Full-height terminal drawer
 
@@ -22,7 +22,7 @@ A **Terminal: Toggle Maximized** keybinding command (Settings → Keybindings, u
 
 ### Change review
 
-Review a project's changes one logical change at a time instead of file by file. It is off by default: turn on **Change review** in Settings → Threads. Then open it from the right panel's **+** menu (**Change review**) or **Open change review** in the command palette. To toggle it with a key, bind **Change Review: Toggle** in Settings → Keybindings (there is no default key): it opens the right panel on Change review, and closes the panel when Change review is already showing.
+Review a project's changes one logical change at a time instead of file by file. It is off by default: turn on **Change review** in Settings → Barmaja. Then open it from the right panel's **+** menu (**Change review**) or **Open change review** in the command palette. To toggle it with a key, bind **Change Review: Toggle** in Settings → Keybindings (there is no default key): it opens the right panel on Change review, and closes the panel when Change review is already showing.
 
 The panel lists everything in the project waiting for review: changes not pushed yet, each worktree and branch not merged into main, and pull requests you added. Search by branch or worktree name, pull request number or title. Escape clears the search. **To view** comes first, followed by **Viewed**. An eye shows how many review steps remain. It turns into a check when you finish, and the row stays put until you refresh or reopen the panel. Sources without a review stay in **To view**. Each row shows its size and whether an agent saved its review. A speech-bubble icon with a number shows how many of its changes you commented on, and an amber flag marks a review where you asked for changes. Hover either one to see how many. An amber dot marks changes that are not committed yet. Approved rows move to **Approved** and rejected rows to **Rejected** at the bottom; both come back when their code changes. Merged branches and closed pull requests drop out. The list updates when a turn ends, or with **Refresh**. Switching to another right-panel tab keeps the list and the selected review up to date while the Change review tab stays open. Going back to the list keeps its scroll position and tints the row you opened last.
 
@@ -38,7 +38,7 @@ On each change you can leave a comment or request a change. **Finish** shows wha
 
 To review a pull request, click **Add to change review** in its header, or the checklist icon on its row in a thread's linked items. Click **In change review** to take it out again. You can also ask an agent to add a pull request to the change review or take it out (`t3_change_review_add_pull_request`).
 
-To review from a phone, open the standalone page at `/review`: it shows only Change review, with a project picker. To reach it from a phone, set **Change review page port** in Settings → Threads (for example `3774`). On that port every other page redirects to `/review`. Then map a tailnet address to the port with `tailscale serve --bg --https=8444 http://127.0.0.1:3774` and enter that address as **Change review phone address**. The panel then shows an **Open on phone** button with a QR code of the address. The phone signs in once, like any new browser. The page always follows the device's light or dark mode, and works only while Barmaja runs.
+To review from a phone, open the standalone page at `/review`: it shows only Change review, with a project picker. To reach it from a phone, set **Change review page port** in Settings → Barmaja (for example `3774`). On that port every other page redirects to `/review`. Then map a tailnet address to the port with `tailscale serve --bg --https=8444 http://127.0.0.1:3774` and enter that address as **Change review phone address**. The panel then shows an **Open on phone** button with a QR code of the address. The phone signs in once, like any new browser. The page always follows the device's light or dark mode, and works only while Barmaja runs.
 
 With no thread open, as on the standalone page, feedback and requests go to the project's **Requests go to** thread. If none is chosen, they go to the thread that saved the review; if that thread is gone, you pick one. A new thread is never started. Agents can set the thread with `t3_change_review_set_request_thread`.
 
@@ -57,14 +57,7 @@ Good to know:
 
 A yellow dot appears on the sidebar update button while the fork's automatic upstream sync is blocked by a conflict (an open `sync-conflict` issue in this repo). Click the dot to open the issue. The app checks every 30 minutes.
 
-It's meant for the fork's maintainer, so it's off by default and has no switch in Settings. To turn it on:
-
-1. Quit Barmaja.
-2. Open `~/.t3/userdata/client-settings.json` (or `$T3CODE_HOME/userdata/client-settings.json` if you set `T3CODE_HOME`).
-3. Add `"forkSyncWarningsEnabled": true` next to the other settings (mind the commas: the file is JSON).
-4. Start Barmaja.
-
-Remove the line, or set it to `false`, to turn it off again.
+Turn on **Sync warnings** in Settings → Barmaja in the desktop app. It is off by default. Existing values of `forkSyncWarningsEnabled` still apply.
 
 ## Branding
 

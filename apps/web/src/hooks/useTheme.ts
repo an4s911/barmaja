@@ -25,6 +25,7 @@ import {
   type ThemeHalves,
   type ThemePreferenceMode,
 } from "../themePalette";
+import { reviewMode } from "../routes/-reviewTheme";
 
 type Theme = ThemePreference;
 type ThemeSnapshot = {
@@ -416,10 +417,7 @@ function readSnapshot({
   onReadFailure,
   theme = getStored(onReadFailure),
 }: { onReadFailure?: () => void; theme?: Theme } = {}): ThemeSnapshot {
-  const appearanceMode =
-    typeof window !== "undefined" && window.location?.pathname === "/review"
-      ? "system"
-      : readAppearanceModePreference(theme, onReadFailure);
+  const appearanceMode = reviewMode() ?? readAppearanceModePreference(theme, onReadFailure);
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
   const themeHalves = readStoredThemeHalves(onReadFailure);

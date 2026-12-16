@@ -80,8 +80,6 @@ import {
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
-import * as ChangeReviewHandlers from "./toolkits/changeReview/handlers.ts";
-import { ChangeReviewToolkit } from "./toolkits/changeReview/tools.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
@@ -132,6 +130,7 @@ import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolki
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import * as ChangeReview from "./toolkits/changeReview/registration.ts";
 
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   requestUrl(request).pipe(
@@ -340,13 +339,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
-      changeReview: settings.changeReviewEnabled,
+      ...ChangeReview.flags(settings),
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
-      changeReview: false,
+      ...ChangeReview.flags(),
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -425,7 +424,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups, changeReview } = yield* settingsFlags;
+    const { agentFeedback, workflows, threadGroups, ...forkFlags } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
@@ -448,10 +447,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
-      changeReview,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
+      ...forkFlags,
     };
   });
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
@@ -1655,11 +1654,6 @@ export const layerPullRequestsToolkit = servedToolkitRegistration(
 
 const layerIssuesToolkit = servedToolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 
-const layerChangeReviewToolkit = servedToolkitRegistration(
-  ChangeReviewToolkit,
-  ChangeReviewHandlers.layer,
-);
-
 const layerDeviceStandardToolkitRegistration = servedToolkitRegistration(
   DeviceStandardToolkit,
   DeviceHandlers.layerStandard,
@@ -1723,7 +1717,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
-  layerChangeReviewToolkit,
+  servedToolkitRegistration(...ChangeReview.registration),
 );
 
 const enabledWhenFallbackClient = {

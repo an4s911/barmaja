@@ -55,6 +55,7 @@ import { openDeviceSetupDialog } from "./ChatOverlayHosts";
 import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
+import { useReviewActions } from "../changeReview/reviewActions";
 interface RightPanelActionsInput {
   readonly activeThreadRef: ScopedThreadRef | null;
   readonly activeProject: EnvironmentProject | null;
@@ -196,12 +197,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().open(activeThreadRef, "subagents");
   };
   const addSubagentsSurfaceStable = useStableCallback(addSubagentsSurface);
-  const changeReviewEnabled = serverSettings?.changeReviewEnabled === true;
-  const addChangeReviewSurface = () => {
-    if (!activeThreadRef || !activeProject || !changeReviewEnabled) return;
-    useRightPanelStore.getState().open(activeThreadRef, "change-review");
-  };
-  const addChangeReviewSurfaceStable = useStableCallback(addChangeReviewSurface);
   const addDeviceSurface = () => {
     if (!activeThreadRef) return;
     if (needsDeviceSetup(readLoadedDeviceState(activeThreadRef.environmentId), serverSettings)) {
@@ -376,6 +371,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     [embedded, togglePreviewPanelStable, view],
   );
 
+  const review = useReviewActions(input, closePreviewPanelStable);
   const shortcuts = {
     "rightPanel.toggle": () => toggleRightPanel(),
     "rightPanel.toggleMaximized": ({ event }) => {
@@ -383,10 +379,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     },
     "threadPanel.toggle": () => toggleThreadPanel(),
     "diff.toggle": () => onToggleDiff(),
-    "changeReview.open": () => {
-      if (rightPanelOpen && activeRightPanelSurface?.kind === "change-review") closePreviewPanel();
-      else addChangeReviewSurface();
-    },
+    "changeReview.open": review.toggle,
   } satisfies ChatShortcutCommands;
 
   return {
@@ -398,8 +391,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
-    addChangeReviewSurfaceStable,
-    changeReviewEnabled,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
     createBrowserSurface,
@@ -414,5 +405,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     toggleRightPanelMaximizedStable,
     toggleRightPanelStable,
     toggleThreadPanelStable,
+    review,
   };
 }

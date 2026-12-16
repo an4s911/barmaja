@@ -49,7 +49,6 @@ import {
   ChevronRight,
   FileDiff,
   Files,
-  ListChecks,
   Globe2,
   MessagesSquare,
   Plus,
@@ -130,6 +129,7 @@ import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { textDirection } from "~/textDirection";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { reviewTab, useReviewItems } from "./changeReview/reviewActions";
 
 export interface RightPanelTabsHandle {
   closeSelectedTabs: () => boolean;
@@ -183,8 +183,6 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
-  /** Absent unless change review is on in Settings and the panel belongs to a thread. */
-  onAddChangeReview?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -379,7 +377,6 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
-  onAddChangeReview?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -470,19 +467,7 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-    ...(props.onAddChangeReview
-      ? [
-          {
-            label: msg("Change review"),
-            description: msg("Walk through what changed in this project, step by step."),
-            icon: ListChecks,
-            shortcut: "R",
-            available: true,
-            disabledReason: "",
-            onClick: props.onAddChangeReview,
-          },
-        ]
-      : []),
+    ...useReviewItems(),
     ...(props.onAddSideChat
       ? [
           {
@@ -695,8 +680,6 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "subagents":
       return resolve(msg("Subagents"));
-    case "change-review":
-      return resolve(msg("Change review"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -719,6 +702,8 @@ function surfaceTitle(
         return resolve(msg("Browser"));
       }
     }
+    case "change-review":
+      return resolve(reviewTab.label);
   }
 }
 
@@ -799,8 +784,6 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
-    case "change-review":
-      return <ListChecks className="size-3 shrink-0" />;
     case "subagents":
       return (
         <>
@@ -832,6 +815,8 @@ function SurfaceIcon({
       ) : (
         <Smartphone className="size-3 shrink-0" />
       );
+    case "change-review":
+      return <reviewTab.icon className="size-3 shrink-0" />;
   }
 }
 
@@ -1437,18 +1422,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
-    ...(props.onAddChangeReview
-      ? [
-          {
-            label: msg("Change review"),
-            icon: ListChecks,
-            shortcut: "R",
-            available: true,
-            disabledReason: "",
-            onClick: props.onAddChangeReview,
-          },
-        ]
-      : []),
+    ...useReviewItems(),
     ...(props.onAddSideChat
       ? [
           {
@@ -2007,7 +1981,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
-            onAddChangeReview={props.onAddChangeReview}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}

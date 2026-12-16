@@ -152,7 +152,6 @@ import {
 import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
-import * as ChangeReviewService from "./changeReview/ChangeReviewService.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -354,6 +353,7 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+import * as ChangeReview from "./changeReview/rpc.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -3402,7 +3402,6 @@ const layerWsRpc = (
         const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
         const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
         const review = yield* ReviewService.ReviewService;
-        const changeReviews = yield* ChangeReviewService.ChangeReviewService;
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
@@ -4849,12 +4848,7 @@ const layerWsRpc = (
               ),
               Effect.filterOrElse(
                 (created) => created !== null,
-                // Record the starting branch as the review base, as task folders do.
-                () =>
-                  gitWorkflow.createWorktree({
-                    ...input,
-                    baseRefName: input.baseRefName ?? input.refName,
-                  }),
+                () => gitWorkflow.createWorktree(ChangeReview.withBase(input)),
               ),
               Effect.tap(() => refreshStatusForCwd(input.cwd)),
             ),
@@ -4908,19 +4902,6 @@ const layerWsRpc = (
               .initRepository(input)
               .pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
-          [WS_METHODS.changeReviewSubscribeProject]: (input) => changeReviews.projectState(input),
-          [WS_METHODS.changeReviewSubscribeSource]: (input) => changeReviews.sourceState(input),
-          [WS_METHODS.changeReviewRefresh]: (input) => changeReviews.refresh(input),
-          [WS_METHODS.changeReviewUpdateProgress]: (input) => changeReviews.updateProgress(input),
-          [WS_METHODS.changeReviewApprove]: (input) => changeReviews.approve(input),
-          [WS_METHODS.changeReviewPrepareFeedback]: (input) => changeReviews.prepareFeedback(input),
-          [WS_METHODS.changeReviewMarkFeedbackSent]: (input) =>
-            changeReviews.markFeedbackSent(input),
-          [WS_METHODS.changeReviewSetRequestThread]: (input) =>
-            changeReviews.setRequestThread(input),
-          [WS_METHODS.changeReviewAddPullRequest]: (input) => changeReviews.addPullRequest(input),
-          [WS_METHODS.changeReviewRemovePullRequest]: (input) =>
-            changeReviews.removePullRequest(input),
           [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
           [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
           [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
@@ -4984,6 +4965,7 @@ const layerWsRpc = (
                 );
               }),
             ),
+          ...(yield* ChangeReview.handlers),
         });
         const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
         const otherHandlers: Pick<typeof handlers, Exclude<RemainingWsRpc, SplitWsRpc>["_tag"]> =

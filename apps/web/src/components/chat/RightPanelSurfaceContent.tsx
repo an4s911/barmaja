@@ -38,6 +38,7 @@ import {
   loadPullRequestDetailPanel,
   loadThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
+import { ReviewSurface } from "../changeReview/ReviewSurface";
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -50,11 +51,6 @@ const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
-const ChangeReviewPanel = lazy(() =>
-  import("../changeReview/ChangeReviewPanel").then((module) => ({
-    default: module.ChangeReviewPanel,
-  })),
-);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -210,7 +206,6 @@ export function RightPanelSurfaceContent(props: {
             )}
             composerDraftTarget={props.composerDraftTarget}
             onBack={pullRequest.onBack}
-            changeReviewProjectId={pullRequest.projectId}
           />
         </Suspense>
       );
@@ -271,16 +266,6 @@ export function RightPanelSurfaceContent(props: {
       );
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
-    case "change-review":
-      return (
-        <Suspense fallback={null}>
-          <ChangeReviewPanel
-            environmentId={props.environmentId}
-            projectId={props.pullRequest.projectId}
-            threadRef={props.serverThreadRef}
-          />
-        </Suspense>
-      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (
@@ -365,5 +350,7 @@ export function RightPanelSurfaceContent(props: {
         </Suspense>
       );
     }
+    case "change-review":
+      return <ReviewSurface {...props} />;
   }
 }

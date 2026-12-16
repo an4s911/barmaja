@@ -30,7 +30,6 @@ import {
   EyeOffIcon,
   HashIcon,
   LinkIcon,
-  ListChecksIcon,
   MoreHorizontalIcon,
   PlusIcon,
 } from "lucide-react";
@@ -56,8 +55,6 @@ import {
 } from "~/state/pullRequests";
 import { usePullRequestIntentPrefetch } from "./usePullRequestIntentPrefetch";
 import { cn } from "~/lib/utils";
-import { useStableCallback } from "~/hooks/useStableCallback";
-import { useChangeReviewPullRequests } from "../changeReview/useChangeReviewPullRequests";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import { useProjects, useServerConfigs, useQuietThreadShell } from "~/state/entities";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
@@ -92,6 +89,7 @@ import { PullRequestSpeedActions, PullRequestSpeedModeContext } from "./PullRequ
 
 import { changeRequestTermKind } from "./changeRequestTerm";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ReviewRowButton, ReviewRows } from "../changeReview/ChangeReviewPullRequestButton";
 
 const SOURCE_LABELS: Record<ThreadPullRequestLink["source"], string | Msg> = {
   manual: msg("Linked by you"),
@@ -147,8 +145,6 @@ function LinkRowImpl({
   canStartWatch,
   showRepository,
   focusDefault,
-  inChangeReview,
-  onToggleChangeReview,
 }: {
   line: PullRequestListLine;
   threadRef: ScopedThreadRef;
@@ -161,9 +157,6 @@ function LinkRowImpl({
   /** Only when the links span several repositories; the number's tooltip names it either way. */
   showRepository: boolean;
   focusDefault: boolean;
-  /** Null while change review is off or still loading. */
-  inChangeReview: boolean | null;
-  onToggleChangeReview: (reference: PullRequestRef) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -414,27 +407,7 @@ function LinkRowImpl({
         )}
       >
         <span aria-hidden className="absolute inset-0 bg-accent/60" />
-        {inChangeReview !== null && reference !== null && open ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-micro"
-                aria-label={
-                  inChangeReview ? gt`Remove from change review` : gt`Add to change review`
-                }
-                aria-pressed={inChangeReview}
-                className="relative"
-                onClick={() => onToggleChangeReview(reference)}
-              />
-            }
-            label={
-              inChangeReview ? gt`In change review. Click to remove` : gt`Add to change review`
-            }
-          >
-            <ListChecksIcon className={cn("size-3.5", inChangeReview && "text-info-foreground")} />
-          </SharedTooltipTrigger>
-        ) : null}
+        {open && reference ? <ReviewRowButton reference={reference} /> : null}
         <Menu
           open={menuOpen}
           onOpenChange={(open) => {
@@ -519,7 +492,7 @@ export function ThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
       />
     );
   }
-  return <EnabledThreadPullRequestsPanel threadRef={threadRef} />;
+  return <ReviewRows threadRef={threadRef} panel={EnabledThreadPullRequestsPanel} />;
 }
 
 const linkedOpenCountAtom = Atom.family((key: string) => {
@@ -594,17 +567,6 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
   const unlink = useAtomCommand(threadEnvironment.unlinkPullRequest, { reportFailure: true });
   const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });
   const capabilities = useServerConfigs().get(threadRef.environmentId)?.environment.capabilities;
-  const changeReview = useChangeReviewPullRequests(
-    threadRef.environmentId,
-    thread?.projectId ?? null,
-  );
-  const toggleChangeReview = useStableCallback((reference: PullRequestRef) => {
-    void changeReview?.toggle({
-      repository: reference.repository,
-      number: reference.number,
-      ...(reference.host ? { host: reference.host } : {}),
-    });
-  });
   const references = new Map(
     links.map((link) => [
       link,
@@ -818,10 +780,6 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
               canStartWatch={canStartWatch}
               showRepository={showRepository}
               focusDefault={issues.length === 0}
-              inChangeReview={
-                changeReview === null || !changeReview.loaded ? null : changeReview.has(line.link)
-              }
-              onToggleChangeReview={toggleChangeReview}
             />
           )}
           estimatedItemSize={44}

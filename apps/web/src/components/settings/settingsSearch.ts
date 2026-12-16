@@ -16,6 +16,7 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
+import { barmajaSettings } from "./barmajaSettings";
 
 export type SettingsPath =
   | "/settings/projects"
@@ -41,6 +42,7 @@ export type SettingsPath =
   | "/settings/maintenance"
   | "/settings/labs"
   | "/settings/about"
+  | "/settings/barmaja"
   | "/settings/archived";
 
 export type SettingsSearchScope =
@@ -125,6 +127,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg("Archive"),
+  "/settings/barmaja": msg("Barmaja"),
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
@@ -153,6 +156,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
+      "/settings/barmaja",
     ],
   },
   {
@@ -495,20 +499,6 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Separate fonts"),
     to: "/settings/appearance",
     searchTerms: [msg("typography advanced prompt code terminal font family size individually")],
-  },
-  {
-    id: "pinch-zoom",
-    title: msg("Pinch to zoom"),
-    to: "/settings/appearance",
-    searchTerms: [msg("touchpad trackpad gesture magnify zoom in place grain")],
-    desktopOnly: true,
-  },
-  {
-    id: "middle-click-autoscroll",
-    title: msg("Middle-click autoscroll"),
-    to: "/settings/appearance",
-    searchTerms: [msg("mouse wheel button scroll threads timeline browser pages pan")],
-    desktopOnly: true,
   },
   {
     id: "font-smoothing",
@@ -1113,13 +1103,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("generated thread titles source control content default provider")],
-  },
-  {
-    id: "change-review",
-    title: msg("Change review"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
-    searchTerms: [msg("change review review changes approve request changes pull request")],
   },
   {
     id: "prompt-suggestions",
@@ -1750,6 +1733,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/archived",
     searchTerms: [msg("restore reopen deleted history projects")],
   },
+  ...barmajaSettings,
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
@@ -1781,6 +1765,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/labs": null,
   "/settings/about": null,
   "/settings/archived": "project-defaults",
+  "/settings/barmaja": null,
 };
 
 const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
@@ -1794,6 +1779,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/source-control",
   "/settings/connections",
   ...RENAMED_SETTINGS_PATHS.keys(),
+  "/settings/threads",
 ]);
 // Section anchors that moved but are not search results themselves.
 const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([

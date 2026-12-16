@@ -81,7 +81,7 @@ export function ChangeReviewPanel({
       {!enabled ? (
         <PanelNotice
           title={gt`Change review is off`}
-          body={gt`Turn it on in Settings, under Threads, to review this project's changes here.`}
+          body={gt`Turn it on in Settings, under Barmaja, to review this project's changes here.`}
         />
       ) : projectId === null ? (
         <PanelNotice title={gt`No project`} body={gt`Change review needs a thread in a project.`} />

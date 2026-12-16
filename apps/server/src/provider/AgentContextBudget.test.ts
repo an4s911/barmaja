@@ -19,7 +19,6 @@ import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
-import * as ChangeReviewService from "../changeReview/ChangeReviewService.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
@@ -105,7 +104,8 @@ import * as ModelManifest from "./ModelManifest.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
-import budget from "./agentContextBudget.json" with { type: "json" };
+import * as ChangeReviewService from "../changeReview/ChangeReviewService.ts";
+import { budget } from "./barmajaBudget.ts";
 
 const layerOfflineHttpClient = Layer.succeed(
   HttpClient.HttpClient,
@@ -385,7 +385,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
 
       expect(
         measured,
-        "Set agentContextBudget.json to the measured values. Before you cut text to fit, run the evals that cover it (evals/README.md).",
+        "Check the upstream budget and update the fork delta in barmajaBudget.ts. Before you cut text to fit, run the evals that cover it (evals/README.md).",
       ).toEqual(budget);
     }),
   );

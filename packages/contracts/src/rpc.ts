@@ -199,19 +199,6 @@ import {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
 } from "./review.ts";
-import {
-  ChangeReviewApproveInput,
-  ChangeReviewFeedback,
-  ChangeReviewMarkFeedbackSentInput,
-  ChangeReviewRequestThreadInput,
-  ChangeReviewError,
-  ChangeReviewProgressInput,
-  ChangeReviewProjectInput,
-  ChangeReviewProjectState,
-  ChangeReviewPullRequestInput,
-  ChangeReviewSourceInput,
-  ChangeReviewSourceState,
-} from "./changeReview.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
@@ -542,6 +529,7 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import * as ChangeReviewRpc from "./changeReviewRpc.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -618,17 +606,6 @@ export const WS_METHODS = {
   reviewGetBranchCommits: "review.getBranchCommits",
   reviewGetDiffPreview: "review.getDiffPreview",
   reviewGetDiffFileContents: "review.getDiffFileContents",
-  // Barmaja: change review
-  changeReviewSubscribeProject: "changeReview.subscribeProject",
-  changeReviewSubscribeSource: "changeReview.subscribeSource",
-  changeReviewRefresh: "changeReview.refresh",
-  changeReviewUpdateProgress: "changeReview.updateProgress",
-  changeReviewApprove: "changeReview.approve",
-  changeReviewPrepareFeedback: "changeReview.prepareFeedback",
-  changeReviewMarkFeedbackSent: "changeReview.markFeedbackSent",
-  changeReviewSetRequestThread: "changeReview.setRequestThread",
-  changeReviewAddPullRequest: "changeReview.addPullRequest",
-  changeReviewRemovePullRequest: "changeReview.removePullRequest",
 
   terminalOpen: "terminal.open",
   terminalAttach: "terminal.attach",
@@ -830,6 +807,7 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  ...ChangeReviewRpc.methods,
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2178,63 +2156,6 @@ const WsReviewGetDiffPreviewRpc = Rpc.make(WS_METHODS.reviewGetDiffPreview, {
   error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
 });
 
-const ChangeReviewRpcError = Schema.Union([ChangeReviewError, EnvironmentAuthorizationError]);
-
-const WsChangeReviewSubscribeProjectRpc = Rpc.make(WS_METHODS.changeReviewSubscribeProject, {
-  payload: ChangeReviewProjectInput,
-  success: ChangeReviewProjectState,
-  error: ChangeReviewRpcError,
-  stream: true,
-});
-
-const WsChangeReviewSubscribeSourceRpc = Rpc.make(WS_METHODS.changeReviewSubscribeSource, {
-  payload: ChangeReviewSourceInput,
-  success: ChangeReviewSourceState,
-  error: ChangeReviewRpcError,
-  stream: true,
-});
-
-const WsChangeReviewRefreshRpc = Rpc.make(WS_METHODS.changeReviewRefresh, {
-  payload: ChangeReviewProjectInput,
-  error: ChangeReviewRpcError,
-});
-
-const WsChangeReviewUpdateProgressRpc = Rpc.make(WS_METHODS.changeReviewUpdateProgress, {
-  payload: ChangeReviewProgressInput,
-  error: ChangeReviewRpcError,
-});
-
-const WsChangeReviewApproveRpc = Rpc.make(WS_METHODS.changeReviewApprove, {
-  payload: ChangeReviewApproveInput,
-  error: ChangeReviewRpcError,
-});
-
-const WsChangeReviewPrepareFeedbackRpc = Rpc.make(WS_METHODS.changeReviewPrepareFeedback, {
-  payload: ChangeReviewProjectInput,
-  success: ChangeReviewFeedback,
-  error: ChangeReviewRpcError,
-});
-
-const WsChangeReviewMarkFeedbackSentRpc = Rpc.make(WS_METHODS.changeReviewMarkFeedbackSent, {
-  payload: ChangeReviewMarkFeedbackSentInput,
-  error: ChangeReviewRpcError,
-});
-
-const WsChangeReviewSetRequestThreadRpc = Rpc.make(WS_METHODS.changeReviewSetRequestThread, {
-  payload: ChangeReviewRequestThreadInput,
-  error: ChangeReviewRpcError,
-});
-
-const WsChangeReviewAddPullRequestRpc = Rpc.make(WS_METHODS.changeReviewAddPullRequest, {
-  payload: ChangeReviewPullRequestInput,
-  error: ChangeReviewRpcError,
-});
-
-const WsChangeReviewRemovePullRequestRpc = Rpc.make(WS_METHODS.changeReviewRemovePullRequest, {
-  payload: ChangeReviewPullRequestInput,
-  error: ChangeReviewRpcError,
-});
-
 const WsReviewGetDiffFileContentsRpc = Rpc.make(WS_METHODS.reviewGetDiffFileContents, {
   payload: ReviewDiffFileContentsInput,
   success: ReviewDiffFileContentsResult,
@@ -3047,16 +2968,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsInitRpc,
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
-  WsChangeReviewSubscribeProjectRpc,
-  WsChangeReviewSubscribeSourceRpc,
-  WsChangeReviewRefreshRpc,
-  WsChangeReviewUpdateProgressRpc,
-  WsChangeReviewApproveRpc,
-  WsChangeReviewPrepareFeedbackRpc,
-  WsChangeReviewMarkFeedbackSentRpc,
-  WsChangeReviewSetRequestThreadRpc,
-  WsChangeReviewAddPullRequestRpc,
-  WsChangeReviewRemovePullRequestRpc,
   WsReviewGetDiffFileContentsRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
@@ -3116,4 +3027,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  ...ChangeReviewRpc.rpcs,
 ).middleware(RpcScopeAuthorization);

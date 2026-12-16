@@ -423,71 +423,8 @@ export function AppearanceSettingsPanel() {
             searchableSetting("panel-animations").id,
             searchableSetting("environment-identification").id,
             searchableSetting("composer-context").id,
-            searchableSetting("pinch-zoom").id,
-            searchableSetting("middle-click-autoscroll").id,
           ]}
         >
-          {isElectron ? (
-            <SettingsRow
-              {...searchableSetting("pinch-zoom")}
-              status={
-                <span className="block text-xs text-warning">
-                  {gt`Only tested on one machine. Pinching may still stutter on other GPUs, and the grain may look slightly softer on very sharp screens.`}
-                </span>
-              }
-              description={gt`Pinch on a touchpad to zoom in place, like in a browser. While on, the background grain uses a pre-rendered image so zooming stays smooth.`}
-              resetAction={
-                settings.pinchZoomEnabled !== DEFAULT_UNIFIED_SETTINGS.pinchZoomEnabled ? (
-                  <SettingResetButton
-                    ariaLabel={gt`Reset pinch to zoom to default`}
-                    onClick={() =>
-                      updateSettings({
-                        pinchZoomEnabled: DEFAULT_UNIFIED_SETTINGS.pinchZoomEnabled,
-                      })
-                    }
-                  />
-                ) : null
-              }
-              control={
-                <Switch
-                  checked={settings.pinchZoomEnabled}
-                  onCheckedChange={(checked) =>
-                    updateSettings({ pinchZoomEnabled: Boolean(checked) })
-                  }
-                  aria-label={gt`Pinch to zoom`}
-                />
-              }
-            />
-          ) : null}
-          {isElectron ? (
-            <SettingsRow
-              {...searchableSetting("middle-click-autoscroll")}
-              description={gt`Middle-click, then move the mouse to scroll threads and pages in the built-in browser. Takes effect after restarting the app.`}
-              resetAction={
-                settings.middleClickAutoscrollEnabled !==
-                DEFAULT_UNIFIED_SETTINGS.middleClickAutoscrollEnabled ? (
-                  <SettingResetButton
-                    ariaLabel={gt`Reset middle-click autoscroll to default`}
-                    onClick={() =>
-                      updateSettings({
-                        middleClickAutoscrollEnabled:
-                          DEFAULT_UNIFIED_SETTINGS.middleClickAutoscrollEnabled,
-                      })
-                    }
-                  />
-                ) : null
-              }
-              control={
-                <Switch
-                  checked={settings.middleClickAutoscrollEnabled}
-                  onCheckedChange={(checked) =>
-                    updateSettings({ middleClickAutoscrollEnabled: Boolean(checked) })
-                  }
-                  aria-label={gt`Middle-click autoscroll`}
-                />
-              }
-            />
-          ) : null}
           <SettingsRow
             {...searchableSetting("panel-animations")}
             description={gt`Set how fast panels open and close.`}

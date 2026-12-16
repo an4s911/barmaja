@@ -450,8 +450,7 @@ import { observeResize } from "~/lib/observeResize";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
 import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
-import { ChatRightPanel } from "./chat/ChatRightPanel";
-import { ChangeReviewKeepAlive } from "./changeReview/ChangeReviewKeepAlive";
+import { ReviewChatRightPanel as ChatRightPanel } from "./changeReview/ReviewChatRightPanel";
 import type { RightPanelTabsHandle } from "./RightPanelTabs";
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
@@ -2871,8 +2870,6 @@ export default function ChatView(props: ChatViewProps) {
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
-    addChangeReviewSurfaceStable,
-    changeReviewEnabled,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
     createBrowserSurface,
@@ -2887,6 +2884,7 @@ export default function ChatView(props: ChatViewProps) {
     toggleRightPanelStable,
     toggleThreadPanelStable,
     shortcuts: rightPanelShortcuts,
+    review,
   } = useRightPanelActions({
     activeThreadRef,
     activeProject,
@@ -4820,11 +4818,6 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
-          onAddChangeReview={
-            isServerThread && changeReviewEnabled && activeProject !== null
-              ? addChangeReviewSurfaceStable
-              : undefined
-          }
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
@@ -4837,18 +4830,10 @@ export default function ChatView(props: ChatViewProps) {
           subagentsStatus={subagentsTabStatus}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
+          review={review}
+          projectId={activeThread.projectId}
         >
           {rightPanelContent}
-          {rightPanelOpen &&
-          changeReviewEnabled &&
-          activeThread.projectId !== null &&
-          renderedRightPanelSurface?.kind !== "change-review" &&
-          renderedRightPanelSurfaces.some((surface) => surface.kind === "change-review") ? (
-            <ChangeReviewKeepAlive
-              environmentId={activeThread.environmentId}
-              projectId={activeThread.projectId}
-            />
-          ) : null}
         </ChatRightPanel>
       ) : null}
 
