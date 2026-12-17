@@ -209,10 +209,10 @@ function ProjectReview({
     if (result._tag === "Failure") failed(m(msg("The changes could not be refreshed")), result);
     else setToView(new Map());
   };
-  const sendFeedback = async () => {
+  const sendFeedback = async ({ withNote }: { withNote: boolean }) => {
     const thread = target.shell;
     if (thread === null || sending) return;
-    const note = noteRef.current?.value.trim();
+    const note = withNote ? noteRef.current?.value.trim() : undefined;
     setSending(true);
     try {
       // Text typed just before coming back may still wait out its save delay.
@@ -332,6 +332,10 @@ function ProjectReview({
                       size="sm"
                       variant={unsent > 0 && target.shell !== null ? "default" : "outline"}
                       aria-label={gt`Send feedback (${{ count: unsent }})`}
+                      onDoubleClick={() => {
+                        setFeedbackOpen(false);
+                        void sendFeedback({ withNote: false });
+                      }}
                     />
                   }
                   disabled={unsent === 0 || target.shell === null || sending}
@@ -346,7 +350,7 @@ function ProjectReview({
                   ? gt`Choose a thread under Requests go to, to send feedback to its agent.`
                   : unsent === 0
                     ? gt`Nothing new to send. Approvals, rejections, requests, comments and notes show up here.`
-                    : gt`Sends everything not sent yet to ${{ thread: target.shell.title }} in one message.`}
+                    : gt`Sends everything not sent yet to ${{ thread: target.shell.title }} in one message. Double-click to send without a note.`}
               </TooltipPopup>
             </Tooltip>
             <PopoverPopup align="end" width="md" initialFocus={noteRef}>
@@ -367,7 +371,7 @@ function ProjectReview({
                   <Button
                     size="sm"
                     disabled={unsent === 0 || target.shell === null || sending}
-                    onClick={() => void sendFeedback()}
+                    onClick={() => void sendFeedback({ withNote: true })}
                   >
                     {sending ? <Spinner /> : <SendIcon />}
                     <T>Send</T>
