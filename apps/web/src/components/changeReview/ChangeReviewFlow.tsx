@@ -26,6 +26,7 @@ import {
   EllipsisIcon,
   FilesIcon,
   FlagIcon,
+  FoldVerticalIcon,
   ImageIcon,
   InfoIcon,
   MessageSquareIcon,
@@ -35,6 +36,7 @@ import {
   SunIcon,
   TextWrapIcon,
   TriangleAlertIcon,
+  UnfoldVerticalIcon,
 } from "lucide-react";
 import {
   createContext,
@@ -55,6 +57,7 @@ import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeResize } from "~/lib/observeResize";
 import { cn, newMessageId } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { readProject, readThreadShell } from "~/state/entities";
@@ -1190,8 +1193,10 @@ function percent(value: number) {
   return `${value * 100}%`;
 }
 
+const FRAME_HEIGHT_VH = 33;
+
 /** Keeps a capture to about a third of the window's height, so the pair fits one view. */
-function fitHeight(size: ImageSize | undefined, viewportHeight = 33) {
+function fitHeight(size: ImageSize | undefined, viewportHeight = FRAME_HEIGHT_VH) {
   return size === undefined
     ? undefined
     : { maxWidth: `calc(${viewportHeight}vh * ${size.width / size.height})` };
@@ -1201,7 +1206,7 @@ function scrollsVertically(shot: Shot) {
   return shot.image?.clip !== true && shot.size !== undefined && shot.size.height > shot.size.width;
 }
 
-function frameWidth(shot: Shot, viewportHeight = 33) {
+function frameWidth(shot: Shot, viewportHeight = FRAME_HEIGHT_VH) {
   const fit = fitHeight(shot.size, viewportHeight);
   if (!shot.size || !fit || shot.image?.clip) return fit;
   // Allow for the frame's two one-pixel borders.
@@ -1672,24 +1677,69 @@ function ShotFrame({
   tag?: ReactNode;
   onOpen: (image: ChangeReviewImage) => void;
 }) {
+  const gt = useGT();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [overflows, setOverflows] = useState(false);
+  const scrollable = !closeUp && scrollsVertically(shot);
+  const showToggle = scrollable && overflows && shot.url._tag === "Success";
+  const expanded = expandedId === shot.image?.attachmentId;
+  const label = expanded ? gt`Collapse screenshot` : gt`Show full height`;
+  const observeHeight = (content: HTMLDivElement | null) => {
+    if (!content) return;
+    const viewport = content.ownerDocument.documentElement;
+    // Measure the uncapped content so the collapse button stays available at full height.
+    return observeResize([content, viewport], () => {
+      setOverflows(
+        content.clientHeight > Math.round((viewport.clientHeight * FRAME_HEIGHT_VH) / 100),
+      );
+    });
+  };
   const empty = side === "before" ? <T>Nothing here before</T> : <T>Removed</T>;
   return (
     <div className="relative rounded-lg shadow-md">
       {tag === undefined ? null : (
-        <span className="absolute -top-2 end-3 z-10 rounded-md bg-destructive px-2 py-0.5 text-xs font-semibold text-white">
+        <span
+          className={cn(
+            "absolute -top-2 z-10 rounded-md bg-destructive px-2 py-0.5 text-xs font-semibold text-white",
+            showToggle ? "end-10" : "end-3",
+          )}
+        >
           {tag}
         </span>
       )}
       <div className="overflow-hidden rounded-lg border bg-background">
         {closeUp ? null : (
-          <div aria-hidden className="flex h-6 items-center gap-1 border-b bg-muted px-2">
+          <div className="flex h-6 items-center gap-1 border-b bg-muted px-2">
             <span className="size-1.5 rounded-full bg-foreground/20" />
             <span className="size-1.5 rounded-full bg-foreground/20" />
             <span className="size-1.5 rounded-full bg-foreground/20" />
             {page !== undefined && page.length > 0 ? (
-              <span className="ms-2 min-w-0 flex-1 truncate rounded-sm bg-background px-1.5 font-mono text-xs leading-4 text-muted-foreground">
+              <span
+                aria-hidden
+                className="ms-2 min-w-0 flex-1 truncate rounded-sm bg-background px-1.5 font-mono text-xs leading-4 text-muted-foreground"
+              >
                 {page}
               </span>
+            ) : null}
+            {showToggle ? (
+              <div className="ms-auto">
+                <SharedTooltipTrigger
+                  label={label}
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={label}
+                      aria-expanded={expanded}
+                      onClick={() =>
+                        setExpandedId(expanded ? null : (shot.image?.attachmentId ?? null))
+                      }
+                    />
+                  }
+                >
+                  {expanded ? <FoldVerticalIcon /> : <UnfoldVerticalIcon />}
+                </SharedTooltipTrigger>
+              </div>
             ) : null}
           </div>
         )}
@@ -1723,8 +1773,11 @@ function ShotFrame({
             />
           </div>
         ) : (
-          <div className={scrollsVertically(shot) ? "max-h-[33vh] overflow-y-auto" : undefined}>
-            <div className="relative">
+          <div
+            className={scrollable && !expanded ? "overflow-y-auto" : undefined}
+            style={scrollable && !expanded ? { maxHeight: `${FRAME_HEIGHT_VH}vh` } : undefined}
+          >
+            <div ref={scrollable ? observeHeight : undefined} className="relative">
               <Screenshot
                 shot={shot}
                 image={shot.image}
