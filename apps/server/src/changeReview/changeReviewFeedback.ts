@@ -5,6 +5,8 @@ import {
   type ChangeReviewSentFeedback,
   type ChangeReviewSource,
   MINOR_CHANGE_REVIEW_STEP_ID,
+  UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+  changeReviewStepGroups,
 } from "@t3tools/contracts";
 
 import type { SentFeedback, SentReviewFeedback, StoredSource } from "./changeReviewStore.ts";
@@ -61,8 +63,7 @@ interface Step {
 
 /** The steps a reviewer walks: main changes in order, then one for every minor change. */
 function reviewSteps(review: ChangeReview): Array<Step> {
-  const main = review.changes.filter((change) => change.kind !== "minor");
-  const minor = review.changes.filter((change) => change.kind === "minor");
+  const { main, minor, undescribed } = changeReviewStepGroups(review.changes);
   const steps: Array<Step> = main.map((change, index) => ({
     id: change.id,
     number: index + 1,
@@ -75,6 +76,14 @@ function reviewSteps(review: ChangeReview): Array<Step> {
       number: steps.length + 1,
       title: "Minor changes",
       changes: minor,
+    });
+  }
+  if (undescribed.length > 0) {
+    steps.push({
+      id: UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+      number: steps.length + 1,
+      title: "Not described by the saved review",
+      changes: undescribed,
     });
   }
   return steps;

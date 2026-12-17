@@ -120,6 +120,8 @@ export const ChangeReviewChange = Schema.Struct({
   parts: Schema.Array(ChangeReviewPart),
   /** Set once the agent has replaced this change after first saving it. */
   updates: Schema.optionalKey(Schema.Struct({ count: NonNegativeInt, lastAt: Schema.String })),
+  /** A file's edits that no saved change describes, listed by the review itself. */
+  undescribed: Schema.optionalKey(Schema.Boolean),
 });
 export type ChangeReviewChange = typeof ChangeReviewChange.Type;
 
@@ -313,25 +315,35 @@ export const changeReviewPullRequestKey = (pullRequest: ChangeReviewPullRequestR
   `pr:${pullRequest.host ?? ""}:${pullRequest.repository}#${pullRequest.number}`;
 
 export const MINOR_CHANGE_REVIEW_STEP_ID = "minor";
+export const UNDESCRIBED_CHANGE_REVIEW_STEP_ID = "undescribed";
+
+/** How a review's changes become steps: main ones in order, then one step each for minor and undescribed. */
+export function changeReviewStepGroups<Change extends ChangeReviewChange>(
+  changes: ReadonlyArray<Change>,
+) {
+  const described = changes.filter((change) => change.undescribed !== true);
+  return {
+    main: described.filter((change) => change.kind !== "minor"),
+    minor: described.filter((change) => change.kind === "minor"),
+    undescribed: changes.filter((change) => change.undescribed === true),
+  };
+}
+
+const updateCount = (changes: ReadonlyArray<ChangeReviewChange>) =>
+  changes.reduce((sum, change) => sum + (change.updates?.count ?? 0), 0);
 
 /** What marks a step viewed; each update makes a new key, so an updated step is unviewed again. */
 export const changeReviewViewKey = (id: string, updates: number) =>
   updates === 0 ? id : `${id}@${updates}`;
 
-/** The view keys of a review's steps: its main changes in order, then one step for all minor ones. */
+/** The view keys of a review's steps, in the order of changeReviewStepGroups. */
 export function changeReviewStepKeys(changes: ReadonlyArray<ChangeReviewChange>): Array<string> {
-  const keys = changes
-    .filter((change) => change.kind !== "minor")
-    .map((change) => changeReviewViewKey(change.id, change.updates?.count ?? 0));
-  const minor = changes.filter((change) => change.kind === "minor");
+  const { main, minor, undescribed } = changeReviewStepGroups(changes);
+  const keys = main.map((change) => changeReviewViewKey(change.id, change.updates?.count ?? 0));
   if (minor.length > 0) {
-    keys.push(
-      changeReviewViewKey(
-        MINOR_CHANGE_REVIEW_STEP_ID,
-        minor.reduce((sum, change) => sum + (change.updates?.count ?? 0), 0),
-      ),
-    );
+    keys.push(changeReviewViewKey(MINOR_CHANGE_REVIEW_STEP_ID, updateCount(minor)));
   }
+  if (undescribed.length > 0) keys.push(UNDESCRIBED_CHANGE_REVIEW_STEP_ID);
   return keys;
 }
 

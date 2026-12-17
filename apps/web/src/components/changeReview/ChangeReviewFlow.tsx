@@ -16,6 +16,7 @@ import type {
   ProjectId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { UNDESCRIBED_CHANGE_REVIEW_STEP_ID } from "@t3tools/contracts";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowRightIcon,
@@ -759,7 +760,16 @@ function stepUpdates(step: ReviewStep) {
 }
 
 function stepTitle(step: ReviewStep, gt: ReturnType<typeof useGT>) {
-  return step.members ? gt`Minor changes` : step.title;
+  if (!step.members) return step.title;
+  return step.id === UNDESCRIBED_CHANGE_REVIEW_STEP_ID
+    ? gt`${plural(
+        { count: step.members.length },
+        {
+          one: part`Not described: ${{ count: step.members.length }} file`,
+          other: part`Not described: ${{ count: step.members.length }} files`,
+        },
+      )}`
+    : gt`Minor changes`;
 }
 
 /** Model text with its «marked» on-screen names set apart; rendered as text, never as HTML. */
@@ -967,6 +977,11 @@ function ChangeView({
             </T>
           </p>
         ) : null}
+        {change.id === UNDESCRIBED_CHANGE_REVIEW_STEP_ID ? (
+          <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
+            <T>The saved review doesn't describe these files' edits. Open one to see its code.</T>
+          </p>
+        ) : null}
         {comment.trim().length > 0 ? (
           <p className="max-w-2xl rounded-lg bg-muted px-4 py-3 text-sm">
             <T>
@@ -1105,6 +1120,22 @@ function MinorMemberView({
   member: ChangeReviewChange;
   number: number;
 }) {
+  if (member.undescribed === true) {
+    return (
+      <FoldRow
+        number={number}
+        title={<span className="font-mono text-sm break-all">{member.parts[0]?.title}</span>}
+      >
+        {member.parts.map((memberPart) => (
+          <PartBody
+            key={`${memberPart.title}:${memberPart.hunkIds.join(",")}`}
+            review={review}
+            part={memberPart}
+          />
+        ))}
+      </FoldRow>
+    );
+  }
   return (
     <FoldRow number={number} title={<Marked text={member.title} />}>
       {member.why.length > 0 ? (

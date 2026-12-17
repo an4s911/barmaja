@@ -1,4 +1,9 @@
-import { type ChangeReview, ProjectId } from "@t3tools/contracts";
+import {
+  type ChangeReview,
+  changeReviewStepKeys,
+  ProjectId,
+  UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -76,6 +81,21 @@ describe("change review position", () => {
     const steps = reviewSteps(review);
     expect(steps.map((step) => step.id)).toEqual(["c1", "c2", MINOR_STEP_ID]);
     expect(steps.at(-1)?.members).toEqual([review.changes[2]]);
+  });
+
+  it("gathers files the saved review does not describe into one step after minor changes", () => {
+    const undescribed = { ...review.changes[0]!, id: "c9", undescribed: true };
+    const steps = reviewSteps({ ...review, changes: [undescribed, ...review.changes] });
+    expect(steps.map((step) => step.id)).toEqual([
+      "c1",
+      "c2",
+      MINOR_STEP_ID,
+      UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+    ]);
+    expect(steps.at(-1)?.members).toEqual([undescribed]);
+    expect(changeReviewStepKeys([undescribed, ...review.changes])).toEqual(
+      steps.map((step) => step.id),
+    );
   });
 
   it("falls back to the first step when the saved one no longer exists", () => {

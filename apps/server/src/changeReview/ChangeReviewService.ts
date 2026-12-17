@@ -27,6 +27,8 @@ import {
   changeReviewPullRequestKey,
   changeReviewStepKeys,
   MINOR_CHANGE_REVIEW_STEP_ID,
+  UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+  changeReviewStepGroups,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -423,8 +425,10 @@ const make = Effect.gen(function* () {
     changes: ChangeReview["changes"],
     comments: Readonly<Record<string, string>>,
   ) => {
-    const ids = new Set(changes.filter((change) => change.kind !== "minor").map(({ id }) => id));
-    if (changes.some((change) => change.kind === "minor")) ids.add(MINOR_CHANGE_REVIEW_STEP_ID);
+    const { main, minor, undescribed } = changeReviewStepGroups(changes);
+    const ids = new Set(main.map(({ id }) => id));
+    if (minor.length > 0) ids.add(MINOR_CHANGE_REVIEW_STEP_ID);
+    if (undescribed.length > 0) ids.add(UNDESCRIBED_CHANGE_REVIEW_STEP_ID);
     return Object.entries(comments).filter(([id, text]) => ids.has(id) && text.trim().length > 0)
       .length;
   };

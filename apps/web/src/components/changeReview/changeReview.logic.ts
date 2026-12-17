@@ -8,6 +8,8 @@ import {
   type ChangeReviewSource,
   type ChangeReviewTerm,
   EMPTY_CHANGE_REVIEW_PROGRESS,
+  UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+  changeReviewStepGroups,
 } from "@t3tools/contracts";
 
 /** Where the reviewer is and what they wrote; the server keeps it per source and diff. */
@@ -49,14 +51,15 @@ export type ReviewStep = ChangeReviewChange & {
   readonly members?: ReadonlyArray<ChangeReviewChange>;
 };
 
-/** The main changes in order, then one "Minor changes" step holding the minor ones untouched. */
+/**
+ * The main changes in order, then one "Minor changes" step holding the minor ones untouched, then
+ * one step listing every file the saved review does not describe.
+ */
 export function reviewSteps(review: ChangeReview): Array<ReviewStep> {
-  const main = review.changes.filter((change) => change.kind !== "minor");
-  const minor = review.changes.filter((change) => change.kind === "minor");
-  if (minor.length === 0) return main;
-  return [
-    ...main,
-    {
+  const { main, minor, undescribed } = changeReviewStepGroups(review.changes);
+  const steps: Array<ReviewStep> = [...main];
+  if (minor.length > 0) {
+    steps.push({
       id: MINOR_STEP_ID,
       kind: "minor",
       // oxlint-disable-next-line t3code/no-untranslated-copy -- the agent message stays English; the UI shows a translated title
@@ -65,8 +68,21 @@ export function reviewSteps(review: ChangeReview): Array<ReviewStep> {
       details: [],
       parts: minor.flatMap((change) => change.parts),
       members: minor,
-    },
-  ];
+    });
+  }
+  if (undescribed.length > 0) {
+    steps.push({
+      id: UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+      kind: "minor",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- the agent message stays English; the UI shows a translated title
+      title: "Not described by the saved review",
+      why: "",
+      details: [],
+      parts: undescribed.flatMap((change) => change.parts),
+      members: undescribed,
+    });
+  }
+  return steps;
 }
 
 /** Where the reviewer is: the saved step if it still exists, else the first one. */

@@ -191,9 +191,15 @@ function fileTitle(file: ChangeReviewFile) {
   }
 }
 
-export function fileChange(file: ChangeReviewFile, id: string, why: string): ChangeReviewChange {
+export function fileChange(
+  file: ChangeReviewFile,
+  id: string,
+  why: string,
+  undescribed = false,
+): ChangeReviewChange {
   return {
     id,
+    ...(undescribed ? { undescribed } : {}),
     ...fileKind(file.path),
     title: fileTitle(file),
     why,

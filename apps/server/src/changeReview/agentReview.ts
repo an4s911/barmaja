@@ -274,6 +274,7 @@ export function materializeAgentReview(
         { ...file, hunks: left },
         `c${extra}`,
         "These edits are not described by the saved review.",
+        true,
       ),
     );
   }
