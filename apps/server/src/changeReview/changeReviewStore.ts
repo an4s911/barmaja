@@ -1,5 +1,6 @@
 import {
   ChangeReview,
+  ChangeReviewStart,
   ChangeReviewError,
   ChangeReviewProgress,
   ChangeReviewPullRequestRef,
@@ -53,6 +54,10 @@ export const StoredSource = Schema.Struct({
   rejectedDiffHash: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Barmaja: the feedback already sent to an agent; absent in state saved before it existed. */
   sent: Schema.optionalKey(SentFeedback),
+  /** Barmaja: where a branch's review starts; set on its agent's first save. */
+  start: Schema.optionalKey(ChangeReviewStart),
+  /** Barmaja: the source's diff hash at the agent's last save; another one makes it outdated. */
+  savedDiffHash: Schema.optionalKey(Schema.String),
 });
 export type StoredSource = typeof StoredSource.Type;
 

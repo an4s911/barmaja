@@ -268,7 +268,7 @@ export function buildReviewRequestMessage(source: ChangeReviewSource, kind: "wri
     ? // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
       `Please write the change review for ${name}. It has no review yet. Read its changes with ${read}, then save them with ${save}, including screenshots for visual changes.`
     : // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
-      `The code in ${name} changed since its change review was last saved. Read it with ${read}; it lists the edits no saved change describes. Describe those with ${save}: add them as new changes, or resend an existing change with its id if an edit belongs to it.`;
+      `The change review for ${name} needs updating: its code changed since the review was saved, or some edits aren't described yet. Read it with ${read}; it lists the edits no saved change describes. Describe those with ${save}: add them as new changes, or resend an existing change with its id if an edit belongs to it.`;
 }
 
 /** Splits text at the review's project terms, matching whole words regardless of case. */

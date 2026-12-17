@@ -24,6 +24,12 @@ export interface GitSourceDiff {
   readonly worktreePath?: string;
   /** The ref its changes are compared with; unset for the main branch, which shows unpushed work. */
   readonly baseRef?: string;
+  /** Barmaja: the commit its diff starts from: its review's start, or else where it left its base. */
+  readonly baseCommit?: string;
+  /** Barmaja: the review's saved start is applied. */
+  readonly startApplied?: boolean;
+  /** Barmaja: the review's saved start is no longer in the branch's history. */
+  readonly startLost?: boolean;
   /** Where its agents work and where its commands run. */
   readonly cwd: string;
   readonly diff: string;
@@ -209,6 +215,64 @@ const unpushedBase = Effect.fn("ChangeReview.unpushedBase")(function* (
   return parent?.trim() || EMPTY_TREE;
 });
 
+/** Barmaja: whether `commit` is in `head`'s history. */
+export const isAncestor = (git: Git, cwd: string, commit: string, head: string) =>
+  git
+    .execute({
+      operation: "ChangeReview.sources",
+      cwd,
+      args: ["merge-base", "--is-ancestor", commit, head],
+      allowNonZeroExit: true,
+      timeoutMs: 30_000,
+    })
+    .pipe(
+      Effect.map((result) => result.exitCode === 0),
+      Effect.orElseSucceed(() => false),
+    );
+
+/** Barmaja: a branch's saved review start when it is still in its history, else its default base. */
+const startingPoint = Effect.fn("ChangeReview.startingPoint")(function* (
+  git: Git,
+  cwd: string,
+  head: string,
+  base: string,
+  start: string | undefined,
+) {
+  if (start === undefined) return { baseCommit: base };
+  if (yield* isAncestor(git, cwd, start, head)) return { baseCommit: start, startApplied: true };
+  return { baseCommit: base, startLost: true };
+});
+
+/**
+ * Barmaja: the commit a review asked to start at `base` starts from: that commit when it is in
+ * `head`'s history, else, for a branch that moved on, where `head` left it.
+ */
+export const resolveStart = Effect.fn("ChangeReview.resolveStart")(function* (
+  git: Git,
+  cwd: string,
+  head: string,
+  base: string,
+) {
+  const commit = base.startsWith("-")
+    ? undefined
+    : (yield* run(git, cwd, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]))?.trim();
+  const failed = (error: string) => ({ ok: false as const, error });
+  if (!commit) return failed(`\`base\` "${base}" is not a branch or commit here.`);
+  if (yield* isAncestor(git, cwd, commit, head)) return { ok: true as const, commit };
+  if (commit.startsWith(base.toLowerCase())) {
+    return failed(`Commit ${base} is not in this branch's history.`);
+  }
+  const fork = (yield* run(git, cwd, ["merge-base", head, commit]))?.trim();
+  return fork
+    ? { ok: true as const, commit: fork }
+    : failed(`This branch shares no history with "${base}".`);
+});
+
+export const commitSubject = (git: Git, cwd: string, commit: string) =>
+  run(git, cwd, ["log", "-1", "--format=%s", commit]).pipe(
+    Effect.map((output) => output?.trim() ?? ""),
+  );
+
 const readSource = Effect.fn("ChangeReview.readSource")(function* (
   git: Git,
   input: {
@@ -328,19 +392,34 @@ const branchBase = Effect.fn("ChangeReview.branchBase")(function* (
   git: Git,
   cwd: string,
   branch: string | null,
-  main: { readonly compareRef: string } | null,
+  main: { readonly name: string; readonly compareRef: string } | null,
 ) {
   const resolved =
     branch === null
       ? null
       : yield* git.resolveComparisonBase(cwd, branch).pipe(Effect.orElseSucceed(() => null));
-  if (branch !== null && resolved !== null) {
-    return {
-      refs: yield* withLocalCopy(git, cwd, branch, resolved.comparisonRef),
-      name: resolved.baseRef.replace(/^refs\/(?:heads|remotes)\//, ""),
-    };
+  const compared =
+    branch !== null && resolved !== null
+      ? {
+          refs: yield* withLocalCopy(git, cwd, branch, resolved.comparisonRef),
+          name: resolved.baseRef.replace(/^refs\/(?:heads|remotes)\//, ""),
+        }
+      : main === null
+        ? null
+        : { refs: [main.compareRef], name: main.compareRef };
+  if (compared === null || main === null || main.compareRef === main.name) return compared;
+  // Barmaja: a branch made from unpushed work on the default branch is compared with that work.
+  const onRemoteMain = compared.refs.every(
+    (ref) => ref === main.compareRef || ref === `refs/remotes/${main.compareRef}`,
+  );
+  const localMain = `refs/heads/${main.name}`;
+  if (
+    !onRemoteMain ||
+    (yield* run(git, cwd, ["rev-parse", "--verify", "--quiet", localMain])) === null
+  ) {
+    return compared;
   }
-  return main === null ? null : { refs: [main.compareRef], name: main.compareRef };
+  return { refs: [...compared.refs, localMain], name: main.name };
 });
 
 /**
@@ -392,6 +471,8 @@ export const sourceKeyForCheckout = Effect.fn("ChangeReview.sourceKeyForCheckout
 export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function* (
   git: Git,
   root: string,
+  /** Barmaja: source key → the commit its saved review starts from. */
+  starts: ReadonlyMap<string, string> = new Map(),
 ) {
   const main = yield* defaultBranch(git, root);
   const worktrees = parseWorktrees(
@@ -434,20 +515,27 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
   for (const worktree of worktrees) {
     if (worktree.branch !== null) checkedOut.add(worktree.branch);
     if (main !== null && worktree.branch === main.name) continue;
+    const key =
+      worktree.branch === null
+        ? worktreeSourceKey(worktree.path)
+        : branchSourceKey(worktree.branch);
     const compared = yield* branchBase(git, worktree.path, worktree.branch, main);
-    const base =
+    const point = yield* startingPoint(
+      git,
+      worktree.path,
+      "HEAD",
       (yield* run(git, worktree.path, [
         "merge-base",
         "HEAD",
         ...(compared?.refs ?? ["HEAD"]),
-      ]))?.trim() || "HEAD";
-    const read = yield* readSource(git, { cwd: worktree.path, base });
+      ]))?.trim() || "HEAD",
+      starts.get(key),
+    );
+    const read = yield* readSource(git, { cwd: worktree.path, base: point.baseCommit });
     if (read.files.length === 0) continue;
     sources.push({
-      key:
-        worktree.branch === null
-          ? worktreeSourceKey(worktree.path)
-          : branchSourceKey(worktree.branch),
+      key,
+      ...point,
       kind: "branch",
       name: worktree.branch ?? baseName(worktree.path),
       ...(worktree.branch === null ? {} : { branch: worktree.branch }),
@@ -471,16 +559,19 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
       .slice(0, MAX_BRANCHES);
     for (const branch of unmerged ?? []) {
       const compared = yield* branchBase(git, root, branch, main);
-      const base = (yield* run(git, root, [
+      const mergeBase = (yield* run(git, root, [
         "merge-base",
         branch,
         ...(compared?.refs ?? [main.compareRef]),
       ]))?.trim();
-      if (!base) continue;
-      const read = yield* readSource(git, { cwd: root, base, ref: branch });
+      if (!mergeBase) continue;
+      const key = branchSourceKey(branch);
+      const point = yield* startingPoint(git, root, branch, mergeBase, starts.get(key));
+      const read = yield* readSource(git, { cwd: root, base: point.baseCommit, ref: branch });
       if (read.files.length === 0) continue;
       sources.push({
-        key: branchSourceKey(branch),
+        key,
+        ...point,
         kind: "branch",
         name: branch,
         branch,

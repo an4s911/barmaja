@@ -99,7 +99,7 @@ describe("change review store", () => {
         sources: { [sourceKey]: { ...EMPTY_STORED_SOURCE, agent: first.review } },
       });
 
-      // price.ts is not described yet, so it is listed at the end and the review is outdated.
+      // price.ts is not described yet, so it is listed at the end.
       const stored = (yield* readStored(storeDir, projectId)).sources[sourceKey]?.agent ?? null;
       assert.isNotNull(stored);
       if (stored === null) return;
@@ -110,7 +110,10 @@ describe("change review store", () => {
         shown.changes.map((item) => item.id),
         ["a1", "c1"],
       );
-      assert.isTrue(shown.outdated);
+      assert.deepStrictEqual(
+        shown.uncovered.map((file) => file.path),
+        ["src/price.ts"],
+      );
       assert.deepStrictEqual(shown.changes[0]?.parts[0]?.afterImage, afterImage);
 
       const second = applyAgentSave(
@@ -135,7 +138,7 @@ describe("change review store", () => {
           ["a2", "Ten months per year", 0],
         ],
       );
-      assert.isFalse(updated.outdated);
+      assert.deepStrictEqual(updated.uncovered, []);
       assert.strictEqual(second.review.title, "Yearly pricing");
 
       const unknown = applyAgentSave(

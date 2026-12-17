@@ -472,6 +472,8 @@ export function ChangeReviewFlow({
                       comments: { ...previous.comments, [change.id]: text },
                     }))
                   }
+                  undescribed={source?.undescribed ?? 0}
+                  startLost={source?.startLost ?? false}
                   canAsk={canAsk && !busy}
                   onUpdate={() => void askAgent("update")}
                 />
@@ -555,7 +557,17 @@ function FlowHeader({
                   <span className="font-mono">{source.name}</span>
                 </>
               ) : null}
-              {source?.baseRef ? (
+              {source?.start && !source.startLost ? (
+                <>
+                  <span className="text-muted-foreground">
+                    <T>Starts after</T>
+                  </span>
+                  <span>
+                    <span className="font-mono">{source.start.commit.slice(0, 10)}</span>{" "}
+                    {source.start.subject}
+                  </span>
+                </>
+              ) : source?.baseRef ? (
                 <>
                   <span className="text-muted-foreground">
                     <T>Compared with</T>
@@ -849,6 +861,8 @@ function ChangeView({
   total,
   session,
   onComment,
+  undescribed,
+  startLost,
   canAsk,
   onUpdate,
 }: {
@@ -858,6 +872,8 @@ function ChangeView({
   total: number;
   session: ChangeReviewSession;
   onComment: (text: string) => void;
+  undescribed: number;
+  startLost: boolean;
   canAsk: boolean;
   onUpdate: () => void;
 }) {
@@ -871,11 +887,23 @@ function ChangeView({
   const visualOnly = change.kind === "visual" && change.secondaryKind === undefined;
   return (
     <>
-      {review.outdated ? (
+      {review.outdated || undescribed > 0 || startLost ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/32 bg-warning/8 px-4 py-3 text-sm">
           <InfoIcon className="size-4 shrink-0 text-warning-foreground" />
           <span className="min-w-0 flex-1">
-            <T>The code changed since this review was saved.</T>
+            {startLost ? (
+              <T>This review's starting commit is no longer in the branch, maybe after a rebase.</T>
+            ) : review.outdated ? (
+              <T>The code changed since this review was saved.</T>
+            ) : (
+              gt`${plural(
+                { count: undescribed },
+                {
+                  one: part`${{ count: undescribed }} file isn't described yet.`,
+                  other: part`${{ count: undescribed }} files aren't described yet.`,
+                },
+              )}`
+            )}
           </span>
           <AskAgentButton
             label={<T>Update review</T>}

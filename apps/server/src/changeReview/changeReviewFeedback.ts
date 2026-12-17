@@ -161,7 +161,7 @@ const plainText = (text: string) =>
 
 type FeedbackSource = Pick<
   ChangeReviewSource,
-  "key" | "kind" | "name" | "branch" | "worktreePath" | "baseRef" | "pullRequest"
+  "key" | "kind" | "name" | "branch" | "worktreePath" | "baseRef" | "pullRequest" | "start"
 >;
 
 /** Names a source for an agent, which may work somewhere else in the project. */
@@ -201,7 +201,11 @@ function approvalText(source: FeedbackSource, remotes: ReadonlyArray<string>) {
         : base
           ? `merge it into the local branch \`${base}\`. Do not push \`${base}\`: this approval does not cover that, and the merged result gets its own review`
           : "merge it into the local branch it was made from. Do not push that branch: this approval does not cover that, and the merged result gets its own review";
-  return `Approved. Go ahead for exactly the code I approved, with nothing added: ${action}. Right before you do, call ${read} and check that it says approved: true and outdated: false. If not, stop and tell me.`;
+  const range =
+    source.kind === "branch" && source.start
+      ? ` It covers only the changes after ${source.start.commit.slice(0, 10)}: if the branch you merge into lacks the commits before that, stop and tell me, and check that the merge brings in nothing else.`
+      : "";
+  return `Approved. Go ahead for exactly the code I approved, with nothing added: ${action}.${range} Right before you do, call ${read} and check that it says approved: true and outdated: false. If not, stop and tell me.`;
 }
 
 function rejectionText(source: FeedbackSource) {

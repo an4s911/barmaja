@@ -205,14 +205,13 @@ function partHunks(files: ReadonlyArray<ChangeReviewFile>, part: SavedAgentPart)
 /**
  * The saved review against the source's current diff. Changes whose code is no longer in the
  * diff (pushed, merged or reverted) are hidden; edits no change describes show as extra changes
- * at the end and make the review outdated. Null when no saved change is left to show.
+ * at the end. Null when no saved change is left to show.
  */
 export function materializeAgentReview(
   saved: SavedAgentReview,
   files: ReadonlyArray<ChangeReviewFile>,
 ): {
   readonly changes: Array<ChangeReviewChange>;
-  readonly outdated: boolean;
   /** The diff's edits no saved change describes. */
   readonly uncovered: Array<ChangeReviewFile>;
 } | null {
@@ -278,7 +277,7 @@ export function materializeAgentReview(
       ),
     );
   }
-  return { changes, outdated: extra > 0, uncovered: uncoveredFiles };
+  return { changes, uncovered: uncoveredFiles };
 }
 
 /** Fields over the reviewer's limits, named so the agent can shorten exactly those. */

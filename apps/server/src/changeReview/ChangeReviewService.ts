@@ -68,9 +68,11 @@ import {
 } from "./changeReviewFeedback.ts";
 import {
   branchSourceKey,
+  commitSubject,
   type GitSourceDiff,
   readGitSources,
   remoteNames,
+  resolveStart,
   sourceKeyForCheckout,
 } from "./changeReviewSources.ts";
 import * as ChangeReviewStore from "./changeReviewStore.ts";
@@ -89,6 +91,9 @@ interface SourceEntry {
   readonly branch?: string;
   readonly worktreePath?: string;
   readonly baseRef?: string;
+  readonly baseCommit?: string;
+  readonly startApplied?: boolean;
+  readonly startLost?: boolean;
   readonly cwd: string;
   readonly diffHash: string;
   readonly counts: {
@@ -238,6 +243,9 @@ const make = Effect.gen(function* () {
     ...(source.branch === undefined ? {} : { branch: source.branch }),
     ...(source.worktreePath === undefined ? {} : { worktreePath: source.worktreePath }),
     ...(source.baseRef === undefined ? {} : { baseRef: source.baseRef }),
+    ...(source.baseCommit === undefined ? {} : { baseCommit: source.baseCommit }),
+    ...(source.startApplied ? { startApplied: true } : {}),
+    ...(source.startLost ? { startLost: true } : {}),
     cwd: source.cwd,
     diffHash,
     counts: {
@@ -262,12 +270,17 @@ const make = Effect.gen(function* () {
         error: "This project's folder could not be found.",
       } satisfies ProjectCache;
     }
-    const gitSources = yield* readGitSources(git, root);
+    const stored = yield* readStored(projectId);
+    const starts = new Map(
+      Object.entries(stored.sources).flatMap(([key, source]) =>
+        source.start === undefined ? [] : [[key, source.start.commit] as const],
+      ),
+    );
+    const gitSources = yield* readGitSources(git, root, starts);
     const entries: Array<SourceEntry> = [];
     for (const source of gitSources) entries.push(gitEntry(source, yield* hashDiff(source.diff)));
 
     const previous = caches.get(projectId);
-    const stored = yield* readStored(projectId);
     const closed: Array<ChangeReviewPullRequestRef> = [];
     for (const added of stored.pullRequests) {
       const summary = yield* pullRequests
@@ -470,7 +483,11 @@ const make = Effect.gen(function* () {
         source: "agent",
         title: agent.title ?? entry.name,
         changes: shownAgent.changes,
-        ...(shownAgent.outdated ? { outdated: true } : {}),
+        ...(own.agent !== null &&
+        own.savedDiffHash !== undefined &&
+        own.savedDiffHash !== entry.diffHash
+          ? { outdated: true }
+          : {}),
       };
     } else if (generated !== null) {
       review = generated.diffHash === entry.diffHash ? generated : { ...generated, outdated: true };
@@ -528,6 +545,13 @@ const make = Effect.gen(function* () {
       ...(unsent === null ? {} : { unsentFeedback: true }),
       ...(agent?.savedBy === undefined ? {} : { savedBy: agent.savedBy }),
       ...(review.outdated ? { outdated: true } : {}),
+      ...(own.start !== undefined && (entry.startApplied || entry.startLost)
+        ? { start: own.start }
+        : {}),
+      ...(entry.startLost ? { startLost: true } : {}),
+      ...(review.source === "agent" && shownAgent !== null && shownAgent.uncovered.length > 0
+        ? { undescribed: shownAgent.uncovered.length }
+        : {}),
     };
     // Hunk ids of a model-written review belong to the diff it read, so all of a newer diff is new.
     const uncovered =
@@ -828,6 +852,43 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * Barmaja: the start a save gives a branch's review: the `base` it names, else the one saved
+   * before, else where the branch left its base now. Null keeps the saved one.
+   */
+  const chooseStart = Effect.fn("ChangeReviewService.chooseStart")(function* (
+    projectId: ProjectId,
+    sourceKey: string,
+    base: string | undefined,
+  ) {
+    const entry = (yield* refreshSources(projectId)).entries.find(
+      (candidate) => candidate.key === sourceKey,
+    );
+    const saved = storedSource(yield* readStored(projectId), sourceKey).start;
+    if (entry === undefined || entry.kind !== "branch") {
+      if (base === undefined) return null;
+      return yield* failure(
+        "Nothing was saved. `base` only applies to a branch or worktree with changes.",
+      );
+    }
+    const head = entry.worktreePath === undefined ? (entry.branch ?? "HEAD") : "HEAD";
+    let commit: string | undefined;
+    if (base !== undefined) {
+      const resolved = yield* resolveStart(git, entry.cwd, head, base);
+      if (!resolved.ok) return yield* failure(`Nothing was saved. ${resolved.error}`);
+      commit = resolved.commit;
+    } else if (entry.startLost && saved !== undefined) {
+      return yield* failure(
+        `Nothing was saved. This review starts at ${saved.commit.slice(0, 10)} («${saved.subject}»), which is no longer in the branch's history, maybe after a rebase. Save again with \`base\` set to the branch or commit it starts from now.`,
+      );
+    } else if (saved === undefined && entry.baseCommit !== undefined) {
+      const resolved = yield* resolveStart(git, entry.cwd, head, entry.baseCommit);
+      if (resolved.ok) commit = resolved.commit;
+    }
+    if (commit === undefined || commit === saved?.commit) return null;
+    return { commit, subject: yield* commitSubject(git, entry.cwd, commit) };
+  });
+
   const save: ChangeReviewService["Service"]["save"] = Effect.fn("ChangeReviewService.save")(
     function* (input) {
       yield* Effect.annotateCurrentSpan({ "change_review.thread_id": input.threadId });
@@ -925,6 +986,16 @@ const make = Effect.gen(function* () {
         }
         resolved.push({ ...change, parts });
       }
+      const start = yield* chooseStart(projectId, sourceKey, input.review.base);
+      if (start !== null) {
+        yield* updateStored(projectId, (stored) =>
+          Effect.succeed(withSource(stored, sourceKey, (source) => ({ ...source, start }))),
+        );
+      }
+      // The diff the review describes as of this save; a later one makes it outdated.
+      const entry = (yield* refreshSources(projectId)).entries.find(
+        (candidate) => candidate.key === sourceKey,
+      );
       const now = DateTime.formatIso(yield* DateTime.now);
       const saved = yield* storeLock.withPermits(1)(
         Effect.gen(function* () {
@@ -938,7 +1009,11 @@ const make = Effect.gen(function* () {
           yield* ChangeReviewStore.writeStored(
             storeDir,
             projectId,
-            withSource(stored, sourceKey, (source) => ({ ...source, agent: outcome.review })),
+            withSource(stored, sourceKey, (source) => ({
+              ...source,
+              agent: outcome.review,
+              ...(entry === undefined ? {} : { savedDiffHash: entry.diffHash }),
+            })),
           ).pipe(Effect.provideContext(storeContext));
           return {
             source: sourceKey,
@@ -948,7 +1023,15 @@ const make = Effect.gen(function* () {
         }),
       );
       if (caches.has(projectId)) yield* invalidate(projectId);
-      return saved;
+      if (entry === undefined) return { ...saved, files: 0, undescribedFiles: 0 };
+      yield* loadPullRequestFiles(projectId, entry);
+      const shown = deriveReview(projectId, entry, yield* readStored(projectId)).source;
+      return {
+        ...saved,
+        ...(shown.start === undefined ? {} : { start: shown.start }),
+        files: entry.counts.files,
+        undescribedFiles: shown.undescribed ?? 0,
+      };
     },
   );
 
@@ -1010,6 +1093,8 @@ const make = Effect.gen(function* () {
           ...(entry.branch === undefined ? {} : { branch: entry.branch }),
           ...(entry.worktreePath === undefined ? {} : { worktreePath: entry.worktreePath }),
           ...(entry.baseRef === undefined ? {} : { baseRef: entry.baseRef }),
+          ...(derived.source.start === undefined ? {} : { start: derived.source.start }),
+          ...(derived.source.startLost ? { startLost: true } : {}),
           ...(entry.pullRequest === undefined ? {} : { pullRequestUrl: entry.pullRequest.url }),
         },
         title: derived.review.source === "none" ? null : derived.review.title,

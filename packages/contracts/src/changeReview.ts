@@ -143,10 +143,17 @@ export const ChangeReview = Schema.Struct({
   changes: Schema.Array(ChangeReviewChange),
   /** Some hunks were left out to keep the review small. */
   truncated: Schema.optionalKey(Schema.Boolean),
-  /** The code changed after this review was saved, in ways it does not describe. */
+  /** The code changed after an agent last saved this review. */
   outdated: Schema.optionalKey(Schema.Boolean),
 });
 export type ChangeReview = typeof ChangeReview.Type;
+
+/** Barmaja: the commit a branch's review starts from, fixed on its agent's first save. */
+export const ChangeReviewStart = Schema.Struct({
+  commit: TrimmedNonEmptyString,
+  subject: Schema.String,
+});
+export type ChangeReviewStart = typeof ChangeReviewStart.Type;
 
 export const ChangeReviewSourceKind = Schema.Literals(["main", "branch", "pull-request"]);
 export type ChangeReviewSourceKind = typeof ChangeReviewSourceKind.Type;
@@ -197,6 +204,12 @@ export const ChangeReviewSource = Schema.Struct({
   /** The thread whose agent last saved this source's review. */
   savedBy: Schema.optionalKey(ThreadId),
   outdated: Schema.optionalKey(Schema.Boolean),
+  /** Barmaja: the commit its review starts from; its changes are compared with it. */
+  start: Schema.optionalKey(ChangeReviewStart),
+  /** Barmaja: `start` is no longer in the branch's history, so the default base is used. */
+  startLost: Schema.optionalKey(Schema.Boolean),
+  /** Barmaja: how many of its files the saved review does not describe yet; unset for none. */
+  undescribed: Schema.optionalKey(PositiveInt),
 });
 export type ChangeReviewSource = typeof ChangeReviewSource.Type;
 
@@ -449,6 +462,7 @@ const AgentSourceKey = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 /** What an agent saves: new changes, or replacements by `id`, to its own source or a named one. */
 export const ChangeReviewSaveInput = Schema.Struct({
   source: Schema.optional(AgentSourceKey),
+  base: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   title: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(400)).annotate({
       description:
@@ -472,6 +486,9 @@ export const ChangeReviewSaveResult = Schema.Struct({
     }),
   ),
   totalChanges: NonNegativeInt,
+  start: Schema.optionalKey(ChangeReviewStart),
+  files: NonNegativeInt,
+  undescribedFiles: NonNegativeInt,
 });
 export type ChangeReviewSaveResult = typeof ChangeReviewSaveResult.Type;
 
@@ -524,6 +541,8 @@ export const ChangeReviewReadResult = Schema.Struct({
     branch: Schema.optionalKey(Schema.String),
     worktreePath: Schema.optionalKey(Schema.String),
     baseRef: Schema.optionalKey(Schema.String),
+    start: Schema.optionalKey(ChangeReviewStart),
+    startLost: Schema.optionalKey(Schema.Boolean),
     pullRequestUrl: Schema.optionalKey(Schema.String),
   }),
   title: Schema.NullOr(Schema.String),
