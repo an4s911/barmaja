@@ -20,8 +20,10 @@ import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowRightIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   CodeIcon,
   EllipsisIcon,
   FilesIcon,
@@ -1367,6 +1369,7 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   const appearance = useRenderedAppearance();
   const [view, setView] = useState<StageView>("whole");
   const [siteTheme, setSiteTheme] = useState<"light" | "dark" | null>(null);
+  const fullHeight = useFullHeight();
   const hasDark =
     changePart.beforeImageDark !== undefined ||
     changePart.afterImageDark !== undefined ||
@@ -1410,14 +1413,24 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   if (single !== null) {
     return (
       <figure className="flex flex-col gap-4 rounded-xl bg-foreground/5 p-3.5 @xl:rounded-2xl @xl:px-6 @xl:pt-5 @xl:pb-6">
-        {themeButton === null ? null : <div className="flex justify-end">{themeButton}</div>}
+        {themeButton === null && !fullHeight.available ? null : (
+          <div className="flex justify-end gap-2">
+            {fullHeight.available ? (
+              <FullHeightButton fullHeight={fullHeight} pair={false} />
+            ) : null}
+            {themeButton}
+          </div>
+        )}
         <SingleShot
           side={single === "added" ? "after" : "before"}
           shot={single === "added" ? after : before}
           page={changePart.page}
           deleted={single === "removed"}
+          fullHeight={fullHeight.on}
+          onOverflow={fullHeight.report(single === "added" ? "after" : "before")}
           onOpen={viewer.open}
         />
+        {fullHeight.available ? <FullHeightBar fullHeight={fullHeight} /> : null}
         <PageLinks part={changePart} kind={single} dark={dark} />
         {viewer.dialog}
       </figure>
@@ -1425,6 +1438,7 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
   }
   const hasBoxes = before.image?.box !== undefined || after.image?.box !== undefined;
   const closeUp = hasBoxes && view === "close";
+  const canExpand = !closeUp && fullHeight.available;
   const changeWord =
     changePart.change === "added"
       ? gt`Added`
@@ -1460,7 +1474,12 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
         )}
         <span className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
           {caption.length > 0 ? <span>{caption}</span> : null}
-          {themeButton}
+          {canExpand || themeButton !== null ? (
+            <span className="flex items-center gap-2">
+              {canExpand ? <FullHeightButton fullHeight={fullHeight} pair /> : null}
+              {themeButton}
+            </span>
+          ) : null}
         </span>
       </div>
       <div
@@ -1475,6 +1494,8 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
           otherBox={after.image?.box}
           closeUp={closeUp}
           page={changePart.page}
+          fullHeight={fullHeight.on}
+          onOverflow={fullHeight.report("before")}
           onOpen={viewer.open}
         />
         <StageColumn
@@ -1483,11 +1504,69 @@ function ScreenshotStage({ part: changePart }: { part: ChangeReviewPart }) {
           otherBox={before.image?.box}
           closeUp={closeUp}
           page={changePart.page}
+          fullHeight={fullHeight.on}
+          onOverflow={fullHeight.report("after")}
           onOpen={viewer.open}
         />
       </div>
+      {canExpand ? <FullHeightBar fullHeight={fullHeight} /> : null}
       {viewer.dialog}
     </figure>
+  );
+}
+
+/** One full-height switch for every tall capture on a stage; shown only while one overflows its frame. */
+function useFullHeight() {
+  const [on, setOn] = useState(false);
+  const [overflowing, setOverflowing] = useState({ before: false, after: false });
+  return {
+    on,
+    available: overflowing.before || overflowing.after,
+    toggle: () => setOn(!on),
+    report: (side: "before" | "after") => (overflows: boolean) =>
+      setOverflowing((current) =>
+        current[side] === overflows ? current : { ...current, [side]: overflows },
+      ),
+  };
+}
+
+type FullHeight = ReturnType<typeof useFullHeight>;
+
+function FullHeightButton({ fullHeight, pair }: { fullHeight: FullHeight; pair: boolean }) {
+  const gt = useGT();
+  const label = fullHeight.on
+    ? pair
+      ? gt`Collapse screenshots`
+      : gt`Collapse screenshot`
+    : gt`Show full height`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant={fullHeight.on ? "default" : "outline"}
+            aria-label={label}
+            aria-pressed={fullHeight.on}
+            onClick={fullHeight.toggle}
+          />
+        }
+      >
+        {fullHeight.on ? <FoldVerticalIcon /> : <UnfoldVerticalIcon />}
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function FullHeightBar({ fullHeight }: { fullHeight: FullHeight }) {
+  return (
+    <div className="flex justify-center">
+      <Button size="sm-pill" variant="outline" onClick={fullHeight.toggle}>
+        {fullHeight.on ? <ChevronUpIcon /> : <ChevronDownIcon />}
+        {fullHeight.on ? <T>Collapse</T> : <T>Show full height</T>}
+      </Button>
+    </div>
   );
 }
 
@@ -1614,6 +1693,8 @@ function StageColumn({
   otherBox,
   closeUp,
   page,
+  fullHeight,
+  onOverflow,
   onOpen,
 }: {
   side: "before" | "after";
@@ -1621,6 +1702,8 @@ function StageColumn({
   otherBox: ChangeReviewBox | undefined;
   closeUp: boolean;
   page: string | undefined;
+  fullHeight: boolean;
+  onOverflow: (overflows: boolean) => void;
   onOpen: (image: ChangeReviewImage) => void;
 }) {
   const clip = useClip();
@@ -1646,6 +1729,8 @@ function StageColumn({
         closeUp={closeUp}
         page={page}
         clip={clip}
+        fullHeight={fullHeight}
+        onOverflow={onOverflow}
         onOpen={onOpen}
       />
       {shot.image?.clip === true && !(closeUp && area === undefined) ? (
@@ -1665,6 +1750,8 @@ function ShotFrame({
   page,
   clip,
   tag,
+  fullHeight = false,
+  onOverflow,
   onOpen,
 }: {
   side: "before" | "after";
@@ -1675,22 +1762,20 @@ function ShotFrame({
   page: string | undefined;
   clip?: Clip;
   tag?: ReactNode;
+  fullHeight?: boolean;
+  onOverflow?: (overflows: boolean) => void;
   onOpen: (image: ChangeReviewImage) => void;
 }) {
-  const gt = useGT();
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [overflows, setOverflows] = useState(false);
   const scrollable = !closeUp && scrollsVertically(shot);
-  const showToggle = scrollable && overflows && shot.url._tag === "Success";
-  const expanded = expandedId === shot.image?.attachmentId;
-  const label = expanded ? gt`Collapse screenshot` : gt`Show full height`;
+  const capped = scrollable && !fullHeight;
   const observeHeight = (content: HTMLDivElement | null) => {
-    if (!content) return;
+    if (!content || onOverflow === undefined) return;
     const viewport = content.ownerDocument.documentElement;
-    // Measure the uncapped content so the collapse button stays available at full height.
+    // Measure the uncapped content so the collapse controls stay available at full height.
     return observeResize([content, viewport], () => {
-      setOverflows(
-        content.clientHeight > Math.round((viewport.clientHeight * FRAME_HEIGHT_VH) / 100),
+      onOverflow(
+        shot.url._tag === "Success" &&
+          content.clientHeight > Math.round((viewport.clientHeight * FRAME_HEIGHT_VH) / 100),
       );
     });
   };
@@ -1698,48 +1783,20 @@ function ShotFrame({
   return (
     <div className="relative rounded-lg shadow-md">
       {tag === undefined ? null : (
-        <span
-          className={cn(
-            "absolute -top-2 z-10 rounded-md bg-destructive px-2 py-0.5 text-xs font-semibold text-white",
-            showToggle ? "end-10" : "end-3",
-          )}
-        >
+        <span className="absolute -top-2 end-3 z-10 rounded-md bg-destructive px-2 py-0.5 text-xs font-semibold text-white">
           {tag}
         </span>
       )}
       <div className="overflow-hidden rounded-lg border bg-background">
         {closeUp ? null : (
-          <div className="flex h-6 items-center gap-1 border-b bg-muted px-2">
+          <div aria-hidden className="flex h-6 items-center gap-1 border-b bg-muted px-2">
             <span className="size-1.5 rounded-full bg-foreground/20" />
             <span className="size-1.5 rounded-full bg-foreground/20" />
             <span className="size-1.5 rounded-full bg-foreground/20" />
             {page !== undefined && page.length > 0 ? (
-              <span
-                aria-hidden
-                className="ms-2 min-w-0 flex-1 truncate rounded-sm bg-background px-1.5 font-mono text-xs leading-4 text-muted-foreground"
-              >
+              <span className="ms-2 min-w-0 flex-1 truncate rounded-sm bg-background px-1.5 font-mono text-xs leading-4 text-muted-foreground">
                 {page}
               </span>
-            ) : null}
-            {showToggle ? (
-              <div className="ms-auto">
-                <SharedTooltipTrigger
-                  label={label}
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={label}
-                      aria-expanded={expanded}
-                      onClick={() =>
-                        setExpandedId(expanded ? null : (shot.image?.attachmentId ?? null))
-                      }
-                    />
-                  }
-                >
-                  {expanded ? <FoldVerticalIcon /> : <UnfoldVerticalIcon />}
-                </SharedTooltipTrigger>
-              </div>
             ) : null}
           </div>
         )}
@@ -1774,8 +1831,8 @@ function ShotFrame({
           </div>
         ) : (
           <div
-            className={scrollable && !expanded ? "overflow-y-auto" : undefined}
-            style={scrollable && !expanded ? { maxHeight: `${FRAME_HEIGHT_VH}vh` } : undefined}
+            className={capped ? "overflow-y-auto" : undefined}
+            style={capped ? { maxHeight: `${FRAME_HEIGHT_VH}vh` } : undefined}
           >
             <div ref={scrollable ? observeHeight : undefined} className="relative">
               <Screenshot
@@ -1802,12 +1859,16 @@ function SingleShot({
   shot,
   page,
   deleted,
+  fullHeight,
+  onOverflow,
   onOpen,
 }: {
   side: "before" | "after";
   shot: Shot;
   page: string | undefined;
   deleted: boolean;
+  fullHeight: boolean;
+  onOverflow: (overflows: boolean) => void;
   onOpen: (image: ChangeReviewImage) => void;
 }) {
   const clip = useClip();
@@ -1819,6 +1880,8 @@ function SingleShot({
         box={shot.image?.box}
         page={page}
         clip={clip}
+        fullHeight={fullHeight}
+        onOverflow={onOverflow}
         onOpen={onOpen}
         {...(deleted ? { tag: <T>Deleted</T> } : {})}
       />
