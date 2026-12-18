@@ -1257,8 +1257,11 @@ function percent(value: number) {
 }
 
 const FRAME_HEIGHT_VH = 33;
+const TALL_HEIGHT_VH = 60;
+// Taller than this (height over width) is a long page: shrunk to fit, its text would be unreadable.
+const LONG_PAGE_RATIO = 2.5;
 
-/** Keeps a capture to about a third of the window's height, so the pair fits one view. */
+/** Keeps a capture within a share of the window's height. */
 function fitHeight(size: ImageSize | undefined, viewportHeight = FRAME_HEIGHT_VH) {
   return size === undefined
     ? undefined
@@ -1266,11 +1269,17 @@ function fitHeight(size: ImageSize | undefined, viewportHeight = FRAME_HEIGHT_VH
 }
 
 function scrollsVertically(shot: Shot) {
-  return shot.image?.clip !== true && shot.size !== undefined && shot.size.height > shot.size.width;
+  return (
+    shot.image?.clip !== true &&
+    shot.size !== undefined &&
+    shot.size.height > shot.size.width * LONG_PAGE_RATIO
+  );
 }
 
-function frameWidth(shot: Shot, viewportHeight = FRAME_HEIGHT_VH) {
-  const fit = fitHeight(shot.size, viewportHeight);
+/** Shows a capture whole, a tall one (like a phone's) up to 60% of the window; a long page scrolls. */
+function frameWidth(shot: Shot, viewportHeight?: number) {
+  const tall = shot.size !== undefined && shot.size.height > shot.size.width;
+  const fit = fitHeight(shot.size, viewportHeight ?? (tall ? TALL_HEIGHT_VH : FRAME_HEIGHT_VH));
   if (!shot.size || !fit || shot.image?.clip) return fit;
   // Allow for the frame's two one-pixel borders.
   const naturalWidth = shot.size.width + 2;
