@@ -1254,19 +1254,27 @@ function percent(value: number) {
   return `${value * 100}%`;
 }
 
-const FRAME_HEIGHT_VH = 33;
+const FRAME_HEIGHT_VH = 60;
+const CLOSE_UP_HEIGHT_VH = 33;
+// Taller than this (height over width) is a long page: shrunk to fit, its text would be unreadable.
+const LONG_PAGE_RATIO = 2.5;
 
-/** Keeps a capture to about a third of the window's height, so the pair fits one view. */
-function fitHeight(size: ImageSize | undefined, viewportHeight = FRAME_HEIGHT_VH) {
+/** Keeps a capture within a share of the window's height. */
+function fitHeight(size: ImageSize | undefined, viewportHeight: number) {
   return size === undefined
     ? undefined
     : { maxWidth: `calc(${viewportHeight}vh * ${size.width / size.height})` };
 }
 
 function scrollsVertically(shot: Shot) {
-  return shot.image?.clip !== true && shot.size !== undefined && shot.size.height > shot.size.width;
+  return (
+    shot.image?.clip !== true &&
+    shot.size !== undefined &&
+    shot.size.height > shot.size.width * LONG_PAGE_RATIO
+  );
 }
 
+/** Shows a capture whole when it fits the height; a long page keeps its width and scrolls instead. */
 function frameWidth(shot: Shot, viewportHeight = FRAME_HEIGHT_VH) {
   const fit = fitHeight(shot.size, viewportHeight);
   if (!shot.size || !fit || shot.image?.clip) return fit;
@@ -1774,7 +1782,7 @@ function StageColumn({
   return (
     <div
       className="mx-auto flex w-full min-w-0 flex-col gap-2.5"
-      style={closeUp ? fitHeight(area) : frameWidth(shot)}
+      style={closeUp ? fitHeight(area, CLOSE_UP_HEIGHT_VH) : frameWidth(shot)}
     >
       <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <StageLine dashed={side === "before"} />
