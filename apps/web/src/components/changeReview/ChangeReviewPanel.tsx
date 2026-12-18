@@ -664,14 +664,14 @@ function ViewCount({ count }: { count: number }) {
             className={cn(
               "inline-flex min-w-10 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums",
               count === 0
-                ? "text-success-foreground"
+                ? "text-muted-foreground"
                 : "bg-primary/10 text-primary dark:text-info-foreground",
             )}
           />
         }
       >
         {count === 0 ? (
-          <CheckIcon aria-hidden className="size-4" />
+          <EyeIcon aria-hidden className="size-4" />
         ) : (
           <>
             <EyeIcon aria-hidden className="size-4" />
