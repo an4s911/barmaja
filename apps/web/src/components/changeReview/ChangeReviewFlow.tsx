@@ -540,7 +540,9 @@ function FlowHeader({
           <TooltipTrigger
             render={<span className="flex min-w-0 flex-1 items-baseline gap-2" tabIndex={0} />}
           >
-            <span className="min-w-0 truncate text-sm font-semibold">{title}</span>
+            <span className="min-w-0 truncate text-sm font-semibold">
+              <Marked text={title} />
+            </span>
             {source && source.name !== title ? (
               <span className="min-w-0 max-w-[40%] shrink-0 truncate font-mono text-xs text-muted-foreground">
                 {source.name}

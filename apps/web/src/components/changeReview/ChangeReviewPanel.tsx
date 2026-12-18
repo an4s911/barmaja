@@ -643,6 +643,9 @@ function ReviewBadge({ source }: { source: ChangeReviewSource }) {
         {source.review === "agent" ? gt`Saved by agent` : gt`Generated`}
       </Badge>
       {source.outdated ? <Badge variant="warning">{gt`Outdated`}</Badge> : null}
+      {source.undescribed ? (
+        <Badge variant="warning">{gt`${{ count: source.undescribed }} not described`}</Badge>
+      ) : null}
     </>
   );
 }
