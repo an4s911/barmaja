@@ -170,18 +170,20 @@ function ProjectReview({
     searchRef.current?.focus();
   };
 
-  // Freeze group membership across visits to a source, while its counter stays live.
-  const [toView, setToView] = useState(() => new Map<string, boolean>());
+  // Freeze each row's group and place across visits to a source, while its counter stays live:
+  // the steps left to view when first seen, or -1 without a saved review (last in To view).
+  const [toView, setToView] = useState(() => new Map<string, number>());
   if (sources.some((source) => !toView.has(source.key))) {
     setToView(
       new Map(
         sources.map((source) => [
           source.key,
-          toView.get(source.key) ?? (source.review === "none" || source.unviewed > 0),
+          toView.get(source.key) ?? (source.review === "none" ? -1 : source.unviewed),
         ]),
       ),
     );
   }
+  const leftToView = (source: ChangeReviewSource) => toView.get(source.key) ?? 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- puts the scrolled list back where the reviewer left it once its rows are on screen
   useEffect(() => {
     const top = useChangeReviewPanelStore.getState().scrollTop[panelKey];
@@ -287,12 +289,14 @@ function ProjectReview({
     {
       id: "to-view",
       title: gt`To view`,
-      sources: open.filter((source) => toView.get(source.key)),
+      sources: open
+        .filter((source) => leftToView(source) !== 0)
+        .toSorted((a, b) => leftToView(b) - leftToView(a)),
     },
     {
       id: "viewed",
       title: gt`Viewed`,
-      sources: open.filter((source) => !toView.get(source.key)),
+      sources: open.filter((source) => leftToView(source) === 0),
     },
     {
       id: "approved",
@@ -636,7 +640,7 @@ function SourceRow({
 
 function ReviewBadge({ source }: { source: ChangeReviewSource }) {
   const gt = useGT();
-  if (source.review === "none") return <Badge variant="outline">{gt`Not reviewed`}</Badge>;
+  if (source.review === "none") return <Badge variant="outline">{gt`No review yet`}</Badge>;
   return (
     <>
       <Badge variant="secondary">
