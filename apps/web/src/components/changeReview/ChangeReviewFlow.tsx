@@ -472,7 +472,6 @@ export function ChangeReviewFlow({
                       comments: { ...previous.comments, [change.id]: text },
                     }))
                   }
-                  undescribed={source?.undescribed ?? 0}
                   startLost={source?.startLost ?? false}
                   canAsk={canAsk && !busy}
                   onUpdate={() => void askAgent("update")}
@@ -863,7 +862,6 @@ function ChangeView({
   total,
   session,
   onComment,
-  undescribed,
   startLost,
   canAsk,
   onUpdate,
@@ -874,7 +872,6 @@ function ChangeView({
   total: number;
   session: ChangeReviewSession;
   onComment: (text: string) => void;
-  undescribed: number;
   startLost: boolean;
   canAsk: boolean;
   onUpdate: () => void;
@@ -887,24 +884,17 @@ function ChangeView({
   const visualParts = change.members ? [] : change.parts.filter(partHasShots);
   const otherParts = change.members ? [] : change.parts.filter((value) => !partHasShots(value));
   const visualOnly = change.kind === "visual" && change.secondaryKind === undefined;
+  const banner = review.outdated || startLost;
   return (
     <>
-      {review.outdated || undescribed > 0 || startLost ? (
+      {banner ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/32 bg-warning/8 px-4 py-3 text-sm">
           <InfoIcon className="size-4 shrink-0 text-warning-foreground" />
           <span className="min-w-0 flex-1">
             {startLost ? (
               <T>This review's starting commit is no longer in the branch, maybe after a rebase.</T>
-            ) : review.outdated ? (
-              <T>The code changed since this review was saved.</T>
             ) : (
-              gt`${plural(
-                { count: undescribed },
-                {
-                  one: part`${{ count: undescribed }} file isn't described yet.`,
-                  other: part`${{ count: undescribed }} files aren't described yet.`,
-                },
-              )}`
+              <T>The code changed since this review was saved.</T>
             )}
           </span>
           <AskAgentButton
@@ -1008,9 +998,20 @@ function ChangeView({
           </p>
         ) : null}
         {change.id === UNDESCRIBED_CHANGE_REVIEW_STEP_ID ? (
-          <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
-            <T>The saved review doesn't describe these files' edits. Open one to see its code.</T>
-          </p>
+          <div className="flex flex-col items-start gap-3">
+            <p className="max-w-2xl text-base text-muted-foreground @xl:text-lg">
+              <T>The saved review doesn't describe these files' edits. Open one to see its code.</T>
+            </p>
+            {banner ? null : (
+              <AskAgentButton
+                label={<T>Update review</T>}
+                size="compact"
+                variant="outline"
+                disabled={!canAsk}
+                onClick={onUpdate}
+              />
+            )}
+          </div>
         ) : null}
         {comment.trim().length > 0 ? (
           <p className="max-w-2xl rounded-lg bg-muted px-4 py-3 text-sm">
