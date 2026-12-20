@@ -11,6 +11,7 @@ import {
   UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
   changeReviewStepGroups,
 } from "@t3tools/contracts";
+import { reviewHeading } from "@t3tools/shared/changeReviewMessage";
 
 /** Where the reviewer is and what they wrote; the server keeps it per source and diff. */
 export type ChangeReviewSession = ChangeReviewProgress;
@@ -234,41 +235,18 @@ export function hasFeedback(session: ChangeReviewSession) {
   );
 }
 
-/** Names the reviewed changes for the agent, which may work somewhere else in the project. */
-export function describeSource(source: ChangeReviewSource) {
-  switch (source.kind) {
-    case "main":
-      return `${source.branch ? `the default branch \`${source.branch}\`` : "the default branch"} (not pushed yet)`;
-    case "pull-request": {
-      const pullRequest = source.pullRequest;
-      if (!pullRequest) return `pull request ${source.name}`;
-      return `pull request ${pullRequest.repository}#${pullRequest.number} ("${pullRequest.title}")${
-        source.branch ? ` on branch \`${source.branch}\`` : ""
-      }`;
-    }
-    default:
-      if (source.branch) {
-        return source.worktreePath
-          ? `branch \`${source.branch}\` (worktree at ${source.worktreePath})`
-          : `branch \`${source.branch}\``;
-      }
-      return source.worktreePath ? `the worktree at ${source.worktreePath}` : source.name;
-  }
-}
-
 /**
  * What "Generate review" (no review yet) and "Update review" (code changed since it was saved)
  * send to the open thread's agent. It stays English: it is a prompt for the agent, not UI copy.
  */
 export function buildReviewRequestMessage(source: ChangeReviewSource, kind: "write" | "update") {
-  const name = `«${describeSource(source)}» (source \`${source.key}\`)`;
-  const read = `t3_change_review_read (source: "${source.key}")`;
-  const save = `t3_change_review_save (source: "${source.key}")`;
-  return kind === "write"
-    ? // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
-      `Please write the change review for ${name}. It has no review yet. Read its changes with ${read}, then save them with ${save}, including screenshots for visual changes.`
-    : // oxlint-disable-next-line t3code/no-untranslated-copy -- a prompt for the agent, not UI copy
-      `The change review for ${name} needs updating: its code changed since the review was saved, or some edits aren't described yet. Read it with ${read}; it lists the edits no saved change describes. Describe those with ${save}: add them as new changes, or resend an existing change with its id if an edit belongs to it.`;
+  const heading = reviewHeading(source, kind === "write" ? "Generate review" : "Update review");
+  const task =
+    kind === "write"
+      ? "Write the first review and include screenshots for visual changes."
+      : "Describe every uncovered edit returned by the first call. Add new changes or resend an existing change with its ID when an edit belongs to it.";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- prompts sent to agents stay in English
+  return `${heading}\n\nCall \`t3_change_review_read\` then \`t3_change_review_save\` with this source key for both. ${task}`;
 }
 
 /** Splits text at the review's project terms, matching whole words regardless of case. */

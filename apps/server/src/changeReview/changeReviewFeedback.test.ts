@@ -216,11 +216,16 @@ describe("change review feedback", () => {
             name: "feature/export",
             branch: "feature/export",
             worktreePath: "/work/export",
+            start: { commit: "0123456789abcdef", subject: "Base" },
             baseRef: "origin/anas",
           },
           review: export_,
           verdict: "approved",
-          unsent: sent("branch:feature/export", export_.diffHash, { verdict: "approved:d4" }),
+          unsent: sent("branch:feature/export", export_.diffHash, {
+            verdict: "approved:d4",
+            note: "Looks good.\r\n\r\nThanks!",
+            comments: { a1: "Keep this." },
+          }),
         },
         {
           source: {
@@ -236,6 +241,7 @@ describe("change review feedback", () => {
           unsent: sent("branch:feature/coupon", coupon.diffHash, {
             verdict: "rejected:d2",
             note: "We are not running a sale.",
+            comments: { a1: "Too early." },
           }),
         },
         {
@@ -271,47 +277,53 @@ describe("change review feedback", () => {
       ],
       ["origin"],
     );
-    assert.strictEqual(
-      text,
-      [
-        "Here is my change review feedback. Each section is one source of this project's change review, named by its source key.",
-        "",
-        "## Default branch `anas`, not pushed yet (source `main`)",
-        "",
-        'Approved. Go ahead for exactly the code I approved, with nothing added: push it to `anas`. Right before you do, call t3_change_review_read (source: "main") and check that it says approved: true and outdated: false. If not, stop and tell me.',
-        "",
-        "## Branch `feature/export`, worktree at /work/export (source `branch:feature/export`)",
-        "",
-        'Approved. Go ahead for exactly the code I approved, with nothing added: merge it into the local branch `anas`. Do not push `anas`: this approval does not cover that, and the merged result gets its own review. Right before you do, call t3_change_review_read (source: "branch:feature/export") and check that it says approved: true and outdated: false. If not, stop and tell me.',
-        "",
-        "## Branch `feature/coupon`, worktree at /work/coupon (source `branch:feature/coupon`)",
-        "",
-        'Rejected. These changes are bad, so undo them: revert them, or delete branch `feature/coupon` and its worktree at /work/coupon if they hold nothing else. Undo only the rejected changes and keep any unrelated work. Right before you undo anything, call t3_change_review_read (source: "branch:feature/coupon") and check that it says rejected: true; if not, stop and tell me. Then tell me the last commit hash, and stash rather than discard uncommitted edits, so the changes can be restored.',
-        "",
-        "Reason: We are not running a sale.",
-        "",
-        "## Branch `feature/banner` (source `branch:feature/banner`)",
-        "",
-        "My note on these changes:",
-        "",
-        "Banner copy reads well.",
-        "",
-        "## Branch `feature/yearly` (source `branch:feature/yearly`)",
-        "",
-        "I reviewed these changes. Please update them as described below.",
-        "",
-        "### Changes to make",
-        "",
-        "#### Change 1: Yearly price is ten months",
-        "Files: src/price.ts",
-        "Requested: Default to yearly.",
-        "Comment: Nice.",
-        "",
-        "### Overall note",
-        "Thanks!",
-        "",
-        "Keep every other change as it is. When you are done, list what you changed for each item above.",
-      ].join("\n"),
+    const sections = text.split("\n\n---\n\n");
+    assert.strictEqual(sections.length, 5);
+    const [push = "", merge = "", reject = "", note = "", request = ""] = sections;
+    assert.ok(
+      push.startsWith("**Change Review · Approved ✅**  \nSource `main` · default branch `anas`"),
     );
+    assert.ok(push.includes("Push the default branch."));
+    assert.ok(!push.includes("> "));
+    assert.strictEqual(merge.split("feature/export").length, 2);
+    assert.ok(merge.includes("Source `branch:feature/export`"));
+    assert.ok(!merge.includes("/work/export"));
+    assert.ok(merge.includes("Merge locally into `anas`. Do not push."));
+    assert.ok(merge.includes("Only changes after `0123456789abcdef`"));
+    assert.ok(merge.includes("target lacks that commit or its history"));
+    assert.ok(merge.includes("or the merge includes anything else"));
+    for (const approval of [push, merge]) {
+      assert.ok(approval.includes("Immediately before acting, call `t3_change_review_read`"));
+      assert.ok(approval.includes("Stop and report unless `approved: true` and `outdated: false`"));
+    }
+    assert.ok(merge.includes("**Review note**\n\n> Looks good.\n> \n> Thanks!"));
+    assert.ok(merge.includes("**Comment**\n\n> Keep this."));
+    assert.ok(reject.includes("**Change Review · Rejected ❌**"));
+    assert.ok(reject.includes("Immediately before undoing anything, call `t3_change_review_read`"));
+    assert.ok(reject.includes("Stop and report unless `rejected: true`"));
+    assert.ok(reject.includes("Preserve unrelated work"));
+    assert.ok(reject.includes("stash uncommitted edits"));
+    assert.ok(reject.includes("Report the hash"));
+    assert.ok(reject.includes("**Review note**\n\n> We are not running a sale."));
+    assert.ok(reject.includes("**Comment**\n\n> Too early."));
+    assert.ok(note.endsWith("**Review note**\n\n> Banner copy reads well."));
+    assert.ok(request.includes("**1. Yearly price is ten months**  \n`src/price.ts`"));
+    assert.ok(request.includes("**Request**\n\n> Default to yearly.\n\n**Comment**\n\n> Nice."));
+    assert.ok(request.includes("**Review note**\n\n> Thanks!"));
+    for (const verdict of ["approved", "rejected"] as const) {
+      const followUp = buildFeedbackMessage([
+        {
+          source: { key: "main", kind: "main", name: "anas", branch: "anas" },
+          review: main,
+          verdict,
+          unsent: sent("main", main.diffHash, { comments: { a1: "One\ntwo" }, note: "Later" }),
+        },
+      ]);
+      assert.ok(followUp.includes("Follow-up"));
+      assert.ok(followUp.includes("context only"));
+      assert.ok(followUp.includes("**Comment**\n\n> One\n> two"));
+      assert.ok(followUp.includes("**Review note**\n\n> Later"));
+      assert.ok(!/Push|Revert|t3_change_review_read/.test(followUp));
+    }
   });
 });

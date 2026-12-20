@@ -9,6 +9,7 @@ import {
   changeReviewStepGroups,
 } from "@t3tools/contracts";
 
+import { reviewHeading, reviewQuote } from "@t3tools/shared/changeReviewMessage";
 import type { SentFeedback, SentReviewFeedback, StoredSource } from "./changeReviewStore.ts";
 
 /** Barmaja: which feedback is new since it was last sent, and the message that sends it. */
@@ -164,26 +165,6 @@ type FeedbackSource = Pick<
   "key" | "kind" | "name" | "branch" | "worktreePath" | "baseRef" | "pullRequest" | "start"
 >;
 
-/** Names a source for an agent, which may work somewhere else in the project. */
-export function describeSource(source: FeedbackSource) {
-  switch (source.kind) {
-    case "main":
-      return `Default branch${source.branch ? ` \`${source.branch}\`` : ""}, not pushed yet`;
-    case "pull-request": {
-      const pullRequest = source.pullRequest;
-      if (!pullRequest) return `Pull request ${source.name}`;
-      return `Pull request ${pullRequest.repository}#${pullRequest.number}, "${pullRequest.title}"`;
-    }
-    default:
-      if (source.branch) {
-        return source.worktreePath
-          ? `Branch \`${source.branch}\`, worktree at ${source.worktreePath}`
-          : `Branch \`${source.branch}\``;
-      }
-      return source.worktreePath ? `Worktree at ${source.worktreePath}` : source.name;
-  }
-}
-
 /** A base compared on a remote (`origin/anas`) names its local branch; local names may hold a slash. */
 export function localBaseBranch(baseRef: string, remotes: ReadonlyArray<string>) {
   const remote = remotes.find((name) => baseRef.startsWith(`${name}/`));
@@ -191,36 +172,28 @@ export function localBaseBranch(baseRef: string, remotes: ReadonlyArray<string>)
 }
 
 function approvalText(source: FeedbackSource, remotes: ReadonlyArray<string>) {
-  const read = `t3_change_review_read (source: "${source.key}")`;
   const base = source.baseRef ? localBaseBranch(source.baseRef, remotes) : undefined;
   const action =
     source.kind === "main"
-      ? `push it${source.branch ? ` to \`${source.branch}\`` : ""}`
+      ? "Push the default branch."
       : source.kind === "pull-request"
-        ? "merge the pull request"
-        : base
-          ? `merge it into the local branch \`${base}\`. Do not push \`${base}\`: this approval does not cover that, and the merged result gets its own review`
-          : "merge it into the local branch it was made from. Do not push that branch: this approval does not cover that, and the merged result gets its own review";
+        ? "Merge the pull request."
+        : `Merge locally into ${base ? `\`${base}\`` : "the original base branch"}. Do not push. The merged result needs a separate review.`;
   const range =
     source.kind === "branch" && source.start
-      ? ` It covers only the changes after ${source.start.commit.slice(0, 10)}: if the branch you merge into lacks the commits before that, stop and tell me, and check that the merge brings in nothing else.`
+      ? ` Only changes after \`${source.start.commit}\` are approved. Stop and report if the target lacks that commit or its history, or the merge includes anything else.`
       : "";
-  return `Approved. Go ahead for exactly the code I approved, with nothing added: ${action}.${range} Right before you do, call ${read} and check that it says approved: true and outdated: false. If not, stop and tell me.`;
+  return `${action}\n\nInclude only the exact approved changes.${range} Immediately before acting, call \`t3_change_review_read\` for this source. Stop and report unless \`approved: true\` and \`outdated: false\`.`;
 }
 
 function rejectionText(source: FeedbackSource) {
-  const read = `t3_change_review_read (source: "${source.key}")`;
-  const undo =
+  const action =
     source.kind === "pull-request"
-      ? "close the pull request without merging it"
+      ? "Close the pull request without merging."
       : source.kind === "main"
-        ? `revert them${source.branch ? ` on \`${source.branch}\`` : ""}`
-        : source.branch && source.worktreePath
-          ? `revert them, or delete branch \`${source.branch}\` and its worktree at ${source.worktreePath} if they hold nothing else`
-          : source.branch
-            ? `revert them, or delete branch \`${source.branch}\` if it holds nothing else`
-            : `revert them, or remove the worktree at ${source.worktreePath ?? source.name} if it holds nothing else`;
-  return `Rejected. These changes are bad, so undo them: ${undo}. Undo only the rejected changes and keep any unrelated work. Right before you undo anything, call ${read} and check that it says rejected: true; if not, stop and tell me. Then tell me the last commit hash, and stash rather than discard uncommitted edits, so the changes can be restored.`;
+        ? "Revert the rejected changes on the default branch."
+        : `Revert the rejected changes. Alternatively, if no other work is present, delete ${source.branch ? (source.worktreePath ? "the branch and its worktree" : "the branch") : "the worktree"}.`;
+  return `${action}\n\nImmediately before undoing anything, call \`t3_change_review_read\` for this source. Stop and report unless \`rejected: true\`. Preserve unrelated work. Record the last commit hash and stash uncommitted edits before undoing the rejected changes. Report the hash for recovery.`;
 }
 
 /** The files a change touches, for the agent. */
@@ -238,10 +211,10 @@ function stepFilePaths(review: ChangeReview, step: Step) {
 }
 
 function describeStep(review: ChangeReview, step: Step) {
-  const paths = stepFilePaths(review, step);
+  const paths = stepFilePaths(review, step).filter((path) => path !== plainText(step.title));
   return [
-    `#### Change ${step.number}: ${plainText(step.title)}`,
-    ...(paths.length === 0 ? [] : [`Files: ${paths.join(", ")}`]),
+    `**${step.number}. ${plainText(step.title)}**`,
+    ...(paths.length ? [paths.map((path) => `\`${path}\``).join(", ")] : []),
     // The review hides this text under screenshots; the agent still needs it to know what was shown.
     ...step.changes
       .flatMap((change) => change.parts)
@@ -263,66 +236,51 @@ export interface FeedbackSection {
   readonly unsent: ChangeReviewSentFeedback;
 }
 
-function sectionLines(
+function feedbackSection(
   { source, review, verdict, unsent }: FeedbackSection,
   remotes: ReadonlyArray<string>,
 ) {
-  const steps = reviewSteps(review);
-  const lines = [`## ${describeSource(source)} (source \`${source.key}\`)`, ""];
-  const requested = steps.filter((step) => unsent.requests[step.id] !== undefined);
-  const commented = steps.filter((step) => unsent.comments[step.id] !== undefined);
+  const steps = reviewSteps(review).filter(
+    ({ id }) => unsent.requests[id] !== undefined || unsent.comments[id] !== undefined,
+  );
+  const requests = Object.keys(unsent.requests).length > 0;
+  const comments = steps.some(({ id }) => unsent.comments[id] !== undefined);
+  const status =
+    verdict !== null
+      ? unsent.verdict === undefined
+        ? `Follow-up on ${verdict === "approved" ? "approval" : "rejection"}`
+        : verdict === "approved"
+          ? "Approved ✅"
+          : "Rejected ❌"
+      : requests
+        ? "Changes requested"
+        : comments
+          ? "Comments"
+          : "Note";
+  const blocks = [reviewHeading(source, status)];
   if (verdict !== null) {
     if (unsent.verdict !== undefined) {
-      lines.push(
-        verdict === "approved" ? approvalText(source, remotes) : rejectionText(source),
-        "",
-      );
-    } else {
-      lines.push(
-        verdict === "approved"
-          ? "I approved these changes earlier; this adds to that."
-          : "I rejected these changes earlier; this adds to that.",
-        "",
-      );
+      blocks.push(verdict === "approved" ? approvalText(source, remotes) : rejectionText(source));
     }
-    if (unsent.note !== undefined) {
-      lines.push(`${verdict === "rejected" ? "Reason" : "Note"}: ${unsent.note}`, "");
+    if (comments) blocks.push("Comments are for context only. Do not change code for them.");
+  } else if (steps.length > 0) {
+    const instructions = [];
+    if (requests) instructions.push("Make the requested changes.");
+    if (steps.some(({ id }) => unsent.requests[id] === undefined)) {
+      instructions.push("Act on standalone comments only where they identify a real problem.");
     }
-    if (commented.length > 0) {
-      lines.push("### Comments", "For context only; do not change the code for these.", "");
-      for (const step of commented) {
-        lines.push(...describeStep(review, step), `Comment: ${unsent.comments[step.id]}`, "");
-      }
-    }
-    return lines;
+    instructions.push("Keep everything else unchanged and report what changed for each item.");
+    blocks.push(instructions.join(" "));
   }
-  const commentOnly = commented.filter((step) => !requested.includes(step));
-  if (requested.length === 0 && commentOnly.length === 0) {
-    if (unsent.note !== undefined) lines.push("My note on these changes:", "", unsent.note, "");
-    return lines;
+  if (unsent.note !== undefined) blocks.push(reviewQuote("Review note", unsent.note));
+  for (const step of steps) {
+    blocks.push(describeStep(review, step).join("  \n"));
+    const request = unsent.requests[step.id];
+    const comment = unsent.comments[step.id];
+    if (request !== undefined) blocks.push(reviewQuote("Request", request));
+    if (comment !== undefined) blocks.push(reviewQuote("Comment", comment));
   }
-  lines.push("I reviewed these changes. Please update them as described below.", "");
-  if (requested.length > 0) {
-    lines.push("### Changes to make", "");
-    for (const step of requested) {
-      lines.push(...describeStep(review, step), `Requested: ${unsent.requests[step.id]}`);
-      const comment = unsent.comments[step.id];
-      if (comment !== undefined) lines.push(`Comment: ${comment}`);
-      lines.push("");
-    }
-  }
-  if (commentOnly.length > 0) {
-    lines.push("### Comments", "Act on these only where they point to a real problem.", "");
-    for (const step of commentOnly) {
-      lines.push(...describeStep(review, step), `Comment: ${unsent.comments[step.id]}`, "");
-    }
-  }
-  if (unsent.note !== undefined) lines.push("### Overall note", unsent.note, "");
-  lines.push(
-    "Keep every other change as it is. When you are done, list what you changed for each item above.",
-    "",
-  );
-  return lines;
+  return blocks.join("\n\n");
 }
 
 /** One message with every source's unsent feedback. It stays English: it is a prompt for an agent. */
@@ -330,12 +288,5 @@ export function buildFeedbackMessage(
   sections: ReadonlyArray<FeedbackSection>,
   remotes: ReadonlyArray<string> = [],
 ) {
-  if (sections.length === 0) return "";
-  return [
-    "Here is my change review feedback. Each section is one source of this project's change review, named by its source key.",
-    "",
-    ...sections.flatMap((section) => sectionLines(section, remotes)),
-  ]
-    .join("\n")
-    .trimEnd();
+  return sections.map((section) => feedbackSection(section, remotes)).join("\n\n---\n\n");
 }

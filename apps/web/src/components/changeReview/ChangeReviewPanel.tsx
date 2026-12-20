@@ -1,3 +1,4 @@
+import { reviewQuote } from "@t3tools/shared/changeReviewMessage";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -235,7 +236,9 @@ function ProjectReview({
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: note ? `${note}\n\n${prepared.value.text}` : prepared.value.text,
+            text: note
+              ? `${prepared.value.text}\n\n---\n\n${reviewQuote("Additional note", note)}`
+              : prepared.value.text,
             attachments: [],
           },
           runtimeMode: thread.runtimeMode,

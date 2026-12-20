@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildReviewRequestMessage,
   currentPosition,
   EMPTY_CHANGE_REVIEW_SESSION,
   FINISH_POSITION,
@@ -198,5 +199,35 @@ describe("hasFeedback", () => {
     const step = reviewSteps(updated).find((candidate) => candidate.id === "c1");
     expect(step && viewed.viewed.includes(viewKey(step))).toBe(false);
     expect(visit(updated, viewed, "c1").viewed).toEqual(["c1", "c1@1"]);
+  });
+});
+
+describe("buildReviewRequestMessage", () => {
+  it("targets the same exact source once for both tools and keeps update instructions", () => {
+    const source = {
+      key: "branch:feature/yearly",
+      kind: "branch",
+      name: "feature/yearly",
+      branch: "feature/yearly",
+      worktreePath: "/work/yearly",
+      files: 1,
+      additions: 1,
+      deletions: 0,
+      uncommitted: false,
+      review: "none",
+      steps: 0,
+      unviewed: 0,
+      approved: false,
+    } as const;
+    const write = buildReviewRequestMessage(source, "write");
+    const update = buildReviewRequestMessage(source, "update");
+    for (const message of [write, update]) {
+      expect(message).toContain("Source `branch:feature/yearly`");
+      expect(message.split("feature/yearly")).toHaveLength(2);
+      expect(message).not.toContain("/work/yearly");
+      expect(message).toContain("`t3_change_review_read` then `t3_change_review_save`");
+    }
+    expect(write).toContain("screenshots for visual changes");
+    expect(update).toContain("resend an existing change with its ID");
   });
 });
