@@ -289,7 +289,7 @@ describe("change review feedback", () => {
     assert.ok(merge.includes("Source `branch:feature/export`"));
     assert.ok(!merge.includes("/work/export"));
     assert.ok(merge.includes("Merge locally into `anas`. Do not push."));
-    assert.ok(merge.includes("Only changes after `0123456789abcdef`"));
+    assert.ok(merge.includes("Only changes after `0123456789`"));
     assert.ok(merge.includes("target lacks that commit or its history"));
     assert.ok(merge.includes("or the merge includes anything else"));
     for (const approval of [push, merge]) {
@@ -297,6 +297,7 @@ describe("change review feedback", () => {
       assert.ok(approval.includes("Stop and report unless `approved: true` and `outdated: false`"));
     }
     assert.ok(merge.includes("**Review note**\n\n> Looks good.\n> \n> Thanks!"));
+    assert.ok(merge.indexOf("**Comment**") < merge.indexOf("**Agent instructions**"));
     assert.ok(merge.includes("**Comment**\n\n> Keep this."));
     assert.ok(reject.includes("**Change Review · Rejected ❌**"));
     assert.ok(reject.includes("Immediately before undoing anything, call `t3_change_review_read`"));

@@ -181,9 +181,15 @@ function approvalText(source: FeedbackSource, remotes: ReadonlyArray<string>) {
         : `Merge locally into ${base ? `\`${base}\`` : "the original base branch"}. Do not push. The merged result needs a separate review.`;
   const range =
     source.kind === "branch" && source.start
-      ? ` Only changes after \`${source.start.commit}\` are approved. Stop and report if the target lacks that commit or its history, or the merge includes anything else.`
+      ? `Only changes after \`${source.start.commit.slice(0, 10)}\` are approved. Stop and report if the target lacks that commit or its history, or the merge includes anything else.`
       : "";
-  return `${action}\n\nInclude only the exact approved changes.${range} Immediately before acting, call \`t3_change_review_read\` for this source. Stop and report unless \`approved: true\` and \`outdated: false\`.`;
+  return {
+    action,
+    checks: [
+      range || "Include only the exact approved changes.",
+      "Immediately before acting, call `t3_change_review_read` for this source. Stop and report unless `approved: true` and `outdated: false`.",
+    ],
+  };
 }
 
 function rejectionText(source: FeedbackSource) {
@@ -193,7 +199,13 @@ function rejectionText(source: FeedbackSource) {
       : source.kind === "main"
         ? "Revert the rejected changes on the default branch."
         : `Revert the rejected changes. Alternatively, if no other work is present, delete ${source.branch ? (source.worktreePath ? "the branch and its worktree" : "the branch") : "the worktree"}.`;
-  return `${action}\n\nImmediately before undoing anything, call \`t3_change_review_read\` for this source. Stop and report unless \`rejected: true\`. Preserve unrelated work. Record the last commit hash and stash uncommitted edits before undoing the rejected changes. Report the hash for recovery.`;
+  return {
+    action,
+    checks: [
+      "Preserve unrelated work. Report the hash of the last commit and stash uncommitted edits before undoing anything.",
+      "Immediately before undoing anything, call `t3_change_review_read` for this source. Stop and report unless `rejected: true`.",
+    ],
+  };
 }
 
 /** The files a change touches, for the agent. */
@@ -258,19 +270,21 @@ function feedbackSection(
           ? "Comments"
           : "Note";
   const blocks = [reviewHeading(source, status)];
+  const instructions: string[] = [];
   if (verdict !== null) {
     if (unsent.verdict !== undefined) {
-      blocks.push(verdict === "approved" ? approvalText(source, remotes) : rejectionText(source));
+      const { action, checks } =
+        verdict === "approved" ? approvalText(source, remotes) : rejectionText(source);
+      blocks.push(action);
+      instructions.push(...checks);
     }
-    if (comments) blocks.push("Comments are for context only. Do not change code for them.");
+    if (comments) instructions.push("Comments are for context only. Do not change code for them.");
   } else if (steps.length > 0) {
-    const instructions = [];
     if (requests) instructions.push("Make the requested changes.");
     if (steps.some(({ id }) => unsent.requests[id] === undefined)) {
       instructions.push("Act on standalone comments only where they identify a real problem.");
     }
     instructions.push("Keep everything else unchanged and report what changed for each item.");
-    blocks.push(instructions.join(" "));
   }
   if (unsent.note !== undefined) blocks.push(reviewQuote("Review note", unsent.note));
   for (const step of steps) {
@@ -279,6 +293,9 @@ function feedbackSection(
     const comment = unsent.comments[step.id];
     if (request !== undefined) blocks.push(reviewQuote("Request", request));
     if (comment !== undefined) blocks.push(reviewQuote("Comment", comment));
+  }
+  if (instructions.length) {
+    blocks.push(["**Agent instructions**", ...instructions.map((line) => `- ${line}`)].join("\n"));
   }
   return blocks.join("\n\n");
 }
