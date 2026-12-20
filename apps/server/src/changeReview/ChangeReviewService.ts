@@ -49,6 +49,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
   applyAgentSave,
+  currentMainReview,
   materializeAgentReview,
   notPathPages,
   overLimitFields,
@@ -67,6 +68,7 @@ import {
   withSentTracked,
 } from "./changeReviewFeedback.ts";
 import {
+  MAIN_SOURCE_KEY,
   branchSourceKey,
   commitSubject,
   type GitSourceDiff,
@@ -85,6 +87,7 @@ const MAX_READ_HUNK_CHARS = 60_000;
 
 /** A source as last read, with its diff once it is known; a PR's diff loads when it is opened. */
 interface SourceEntry {
+  readonly main?: GitSourceDiff["main"];
   readonly key: string;
   readonly kind: ChangeReviewSource["kind"];
   readonly name: string;
@@ -239,6 +242,7 @@ const make = Effect.gen(function* () {
   const gitEntry = (source: GitSourceDiff, diffHash: string): SourceEntry => ({
     key: source.key,
     kind: source.kind,
+    main: source.main,
     name: source.name,
     ...(source.branch === undefined ? {} : { branch: source.branch }),
     ...(source.worktreePath === undefined ? {} : { worktreePath: source.worktreePath }),
@@ -276,7 +280,12 @@ const make = Effect.gen(function* () {
         source.start === undefined ? [] : [[key, source.start.commit] as const],
       ),
     );
-    const gitSources = yield* readGitSources(git, root, starts);
+    const gitSources = yield* readGitSources(
+      git,
+      root,
+      starts,
+      storedSource(stored, MAIN_SOURCE_KEY).agent,
+    );
     const entries: Array<SourceEntry> = [];
     for (const source of gitSources) entries.push(gitEntry(source, yield* hashDiff(source.diff)));
 
@@ -455,11 +464,12 @@ const make = Effect.gen(function* () {
     const own = storedSource(stored, entry.key);
     // A PR of a local branch reuses what its agents saved there.
     const agent: SavedAgentReview | null =
-      own.agent ??
+      (entry.main ? currentMainReview(own.agent, entry.main) : own.agent) ??
       (entry.pullRequest === undefined
         ? null
         : storedSource(stored, branchSourceKey(entry.pullRequest.headBranch)).agent);
-    const generated = own.generated;
+    const generated =
+      entry.main && own.generated?.diffHash !== entry.diffHash ? null : own.generated;
     const files = entry.files ?? [];
     const base = {
       projectId,
@@ -478,7 +488,7 @@ const make = Effect.gen(function* () {
       review = {
         ...base,
         // Stable for the saved review, so progress carries over between the agents' turns.
-        diffHash: `agent-${agent.createdAt}`,
+        diffHash: `agent-${agent.progressKey ?? agent.createdAt}`,
         generatedAt: agent.updatedAt,
         source: "agent",
         title: agent.title ?? entry.name,
@@ -996,13 +1006,22 @@ const make = Effect.gen(function* () {
       const entry = (yield* refreshSources(projectId)).entries.find(
         (candidate) => candidate.key === sourceKey,
       );
+      if (sourceKey === MAIN_SOURCE_KEY && !entry?.main) {
+        return yield* failure("Nothing was saved. The default branch has no changes to review.");
+      }
       const now = DateTime.formatIso(yield* DateTime.now);
       const saved = yield* storeLock.withPermits(1)(
         Effect.gen(function* () {
           const stored = yield* readStored(projectId);
+          const previous = storedSource(stored, sourceKey).agent;
           const outcome = applyAgentSave(
-            storedSource(stored, sourceKey).agent,
-            { title: input.review.title, changes: resolved, savedBy: input.threadId },
+            entry?.main ? currentMainReview(previous, entry.main) : previous,
+            {
+              main: entry?.main,
+              title: input.review.title,
+              changes: resolved,
+              savedBy: input.threadId,
+            },
             now,
           );
           if (!outcome.ok) return yield* failure(outcome.message);
@@ -1025,12 +1044,16 @@ const make = Effect.gen(function* () {
       if (caches.has(projectId)) yield* invalidate(projectId);
       if (entry === undefined) return { ...saved, files: 0, undescribedFiles: 0 };
       yield* loadPullRequestFiles(projectId, entry);
-      const shown = deriveReview(projectId, entry, yield* readStored(projectId)).source;
+      const { source: shown, uncovered } = deriveReview(
+        projectId,
+        entry,
+        yield* readStored(projectId),
+      );
       return {
         ...saved,
         ...(shown.start === undefined ? {} : { start: shown.start }),
         files: entry.counts.files,
-        undescribedFiles: shown.undescribed ?? 0,
+        undescribedFiles: uncovered.length,
       };
     },
   );
@@ -1054,7 +1077,7 @@ const make = Effect.gen(function* () {
           rejected: false,
           outdated: false,
           source: { key, kind: "branch", name: key },
-          title: storedSource(stored, key).agent?.title ?? null,
+          title: key === MAIN_SOURCE_KEY ? null : (storedSource(stored, key).agent?.title ?? null),
           changes: [],
           uncovered: [],
           truncated: false,

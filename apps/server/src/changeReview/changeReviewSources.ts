@@ -2,6 +2,7 @@ import type { ChangeReviewFile, ChangeReviewHunk } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import type { MainBoundary, SavedAgentReview } from "./agentReview.ts";
 import { parseReviewDiff } from "./changeReviewDiff.ts";
 
 /** Barmaja: where a project's changes live, read from Git for the change review's source list. */
@@ -17,6 +18,7 @@ export const worktreeSourceKey = (path: string) => `worktree:${path}`;
 
 /** A Git source as read now: its diff, and the part of it not committed yet. */
 export interface GitSourceDiff {
+  readonly main?: MainBoundary;
   readonly key: string;
   readonly kind: "main" | "branch";
   readonly name: string;
@@ -294,6 +296,7 @@ const readSource = Effect.fn("ChangeReview.readSource")(function* (
       diff: committed.diff,
       files: yield* withLeftOut(parsed.files),
       truncated: parsed.truncated || committed.cut,
+      pending: new Set<string>(),
       uncommitted: false,
     };
   }
@@ -306,6 +309,7 @@ const readSource = Effect.fn("ChangeReview.readSource")(function* (
     diff,
     files: yield* withLeftOut(markUncommitted(parsed.files, pending.files)),
     truncated: parsed.truncated || committed.cut,
+    pending: new Set(pending.files.map((file) => file.path)),
     uncommitted: pending.files.length > 0,
   };
 });
@@ -473,6 +477,7 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
   root: string,
   /** Barmaja: source key → the commit its saved review starts from. */
   starts: ReadonlyMap<string, string> = new Map(),
+  savedMain: SavedAgentReview | null = null,
 ) {
   const main = yield* defaultBranch(git, root);
   const worktrees = parseWorktrees(
@@ -487,13 +492,14 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
   if (main !== null) {
     const cwd = mainCheckout?.path ?? root;
     const ref = mainCheckout === undefined ? main.name : "HEAD";
-    const base = yield* leaveOutMergedUpstream(
-      git,
-      cwd,
-      ref,
-      yield* unpushedBase(git, cwd, ref),
-      main.remote,
-    );
+    const head = (yield* run(git, cwd, ["rev-parse", "--verify", ref]))?.trim();
+    const remoteRef =
+      main.remote && main.compareRef !== main.name ? `refs/remotes/${main.compareRef}` : null;
+    const boundary =
+      (head && remoteRef
+        ? (yield* run(git, cwd, ["merge-base", head, remoteRef]))?.trim()
+        : null) || (yield* unpushedBase(git, cwd, head || ref));
+    const base = yield* leaveOutMergedUpstream(git, cwd, head || ref, boundary, main.remote);
     const read = yield* readSource(git, {
       cwd,
       base,
@@ -501,6 +507,9 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
     });
     if (read.files.length > 0) {
       sources.push({
+        ...(head
+          ? { main: yield* mainBoundary(git, cwd, head, boundary, remoteRef, read, savedMain) }
+          : {}),
         key: MAIN_SOURCE_KEY,
         kind: "main",
         name: main.name,
@@ -582,4 +591,68 @@ export const readGitSources = Effect.fn("ChangeReview.readGitSources")(function*
     }
   }
   return sources;
+});
+
+// The comparison tree can be synthetic after an upstream merge. Only the real
+// common commit with the default remote branch establishes what was pushed.
+const mainBoundary = Effect.fn("ChangeReview.mainBoundary")(function* (
+  git: Git,
+  cwd: string,
+  head: string,
+  base: string,
+  remoteRef: string | null,
+  read: Pick<MainBoundary, "files" | "pending">,
+  saved: SavedAgentReview | null,
+) {
+  const changes = saved?.changes ?? [];
+  let pushedAt: number | undefined;
+  if (remoteRef && changes.some((change) => !change.head)) {
+    const log = yield* run(git, cwd, [
+      "reflog",
+      "show",
+      "--date=unix",
+      "--format=%H %gD %gs",
+      "-100",
+      remoteRef,
+    ]);
+    const push = log?.split("\n").find((line) => line.endsWith("} update by push"));
+    const match = push?.match(/^([0-9a-f]+) .*@\{(\d+)\} update by push$/);
+    if (match && (match[1] === base || (yield* isAncestor(git, cwd, match[1]!, base)))) {
+      pushedAt = Number(match[2]) * 1000;
+    }
+  }
+  const remaining = new Map<string, (path: string, pending: boolean) => boolean>();
+  const tips = saved?.mainBase === base ? [] : changes.map((change) => change.head);
+  for (const tip of new Set(tips)) {
+    if (!tip || base === EMPTY_TREE || !/^[a-f0-9]{40,64}$/.test(tip)) continue;
+    if (tip === base) {
+      remaining.set(tip, (_, pending) => pending);
+      continue;
+    }
+    const common = (yield* run(git, cwd, ["merge-base", tip, base]))?.trim();
+    if (common !== tip && common !== base) continue;
+    const diff = yield* run(git, cwd, [
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      base,
+      tip,
+      "--",
+    ]);
+    if (diff === null) continue;
+    const paths = new Set(diff.split("\0"));
+    // Pending work survives a push of HEAD and later pushes of unrelated files.
+    remaining.set(tip, (path, pending) =>
+      common === tip ? pending && !paths.has(path) : pending || paths.has(path),
+    );
+  }
+  return {
+    head,
+    base,
+    files: read.files,
+    pending: read.pending,
+    remaining,
+    ...(pushedAt === undefined ? {} : { pushedAt }),
+  };
 });

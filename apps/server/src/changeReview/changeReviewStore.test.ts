@@ -7,7 +7,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { applyAgentSave, materializeAgentReview, type ResolvedAgentChange } from "./agentReview.ts";
+import {
+  currentMainReview,
+  type SavedAgentReview,
+  applyAgentSave,
+  materializeAgentReview,
+  type ResolvedAgentChange,
+} from "./agentReview.ts";
 import { parseReviewDiff } from "./changeReviewDiff.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -265,6 +271,131 @@ it.layer(gitLayer)("change review sources", (it) => {
       yield* git("config", "branch.on-remote.t3-merge-base", "dev");
       yield* git("checkout", "main");
       assert.deepEqual(yield* files("on-remote"), ["on-remote.md"]);
+    }),
+  );
+
+  it.effect("retires pushed descriptions without losing later saves or pending files", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-change-review-git-" });
+      const git = (...args: ReadonlyArray<string>) =>
+        driver.execute({ operation: "test", cwd: root, args, timeoutMs: 10_000 });
+      const commit = (file: string, text = `${file}\n`) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(path.join(root, file), text);
+          yield* git("add", file);
+          yield* git("commit", "-m", file);
+        });
+      yield* git("init", "-b", "main");
+      yield* git("config", "user.email", "test@example.com");
+      yield* git("config", "user.name", "Test");
+      yield* git("config", "commit.gpgsign", "false");
+      const remote = yield* fs.makeTempDirectoryScoped();
+      yield* git("init", "--bare", "-b", "main", remote);
+      yield* git("remote", "add", "origin", remote);
+      yield* commit("shared.md");
+      yield* git("push", "origin", "main");
+      yield* commit("shared.md", "new work");
+      const first = (yield* git("rev-parse", "HEAD")).stdout.trim();
+      const read = (saved: SavedAgentReview | null) =>
+        readGitSources(driver, root, new Map(), saved).pipe(
+          Effect.map((sources) => sources.find((source) => source.kind === "main")!.main!),
+        );
+      const old = applyAgentSave(
+        null,
+        {
+          title: "Old title",
+          changes: Array.from({ length: 65 }, () => change("Old", "shared.md")),
+        },
+        "2000-01-01T00:00:00Z",
+      );
+      assert.isTrue(old.ok);
+      if (!old.ok) return;
+      const legacy = applyAgentSave(
+        old.review,
+        { changes: [change("New", "shared.md")] },
+        "2099-01-01T00:00:00Z",
+      );
+      assert.isTrue(legacy.ok);
+      if (!legacy.ok) return;
+      const main = yield* read(legacy.review);
+      const active = currentMainReview(legacy.review, main);
+      assert.deepEqual(
+        active?.changes.map((c) => c.id),
+        ["a66"],
+      );
+      assert.isUndefined(active?.title);
+      assert.isDefined(active?.progressKey);
+      const save = applyAgentSave(
+        active,
+        { main, changes: [change("First", "shared.md")] },
+        "2026-12-20T02:00:00Z",
+      );
+      assert.isTrue(save.ok);
+      if (!save.ok) return;
+      yield* commit("later.md");
+      yield* fs.writeFileString(path.join(root, "pending.md"), "pending");
+      yield* git("fetch", ".", "main:refs/remotes/origin/unrelated");
+      const next = yield* read(save.review);
+      assert.strictEqual(next.base, main.base);
+      assert.deepEqual(
+        next.files.map((file) => file.path),
+        ["later.md", "shared.md", "pending.md"],
+      );
+      const second = applyAgentSave(
+        currentMainReview(save.review, next),
+        {
+          main: next,
+          changes: [change("Later", "later.md"), change("Pending", "pending.md")],
+        },
+        "2026-12-20T03:00:00Z",
+      );
+      assert.isTrue(second.ok);
+      if (!second.ok) return;
+      yield* git("push", "origin", `${first}:refs/heads/main`);
+      yield* commit("shared.md", "another edit");
+      const partial = yield* read(second.review);
+      const kept = currentMainReview(second.review, partial)!;
+      assert.deepEqual(
+        kept.changes.map((c) => c.title),
+        ["Later", "Pending"],
+      );
+      assert.deepEqual(
+        materializeAgentReview(kept, partial.files)?.uncovered.map((f) => f.path),
+        ["shared.md"],
+      );
+      const afterPartial = applyAgentSave(
+        kept,
+        {
+          main: partial,
+          changes: [change("Another", "shared.md")],
+        },
+        "2026-12-20T04:00:00Z",
+      );
+      assert.isTrue(afterPartial.ok);
+      if (!afterPartial.ok) return;
+      assert.deepEqual(
+        afterPartial.review.changes.map((c) => c.title),
+        ["Later", "Pending", "Another"],
+      );
+      const store = yield* fs.makeTempDirectoryScoped();
+      yield* writeStored(store, projectId, {
+        ...EMPTY_STORED,
+        sources: { main: { ...EMPTY_STORED_SOURCE, agent: afterPartial.review } },
+      });
+      const restored = (yield* readStored(store, projectId)).sources.main!.agent;
+      yield* git("push", "origin", "main");
+      const pushed = yield* read(restored);
+      assert.deepEqual(
+        currentMainReview(restored, pushed)?.changes.map((c) => c.title),
+        ["Pending"],
+      );
+      yield* commit("pending.md", "pending");
+      yield* git("push", "origin", "main");
+      yield* commit("pending.md", "next feature");
+      assert.isNull(currentMainReview(restored, yield* read(restored)));
     }),
   );
 

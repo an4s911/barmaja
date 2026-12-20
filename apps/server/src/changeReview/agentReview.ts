@@ -25,7 +25,12 @@ export const SavedAgentPart = Schema.Struct({
   before: Schema.String,
   after: Schema.String,
   example: Schema.optionalKey(Schema.String),
-  files: Schema.Array(ChangeReviewAgentFile),
+  files: Schema.Array(
+    Schema.Struct({
+      ...ChangeReviewAgentFile.fields,
+      pending: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
   beforeImage: Schema.optionalKey(ChangeReviewImage),
   afterImage: Schema.optionalKey(ChangeReviewImage),
   beforeImageDark: Schema.optionalKey(ChangeReviewImage),
@@ -39,6 +44,7 @@ export const SavedAgentPart = Schema.Struct({
 export type SavedAgentPart = typeof SavedAgentPart.Type;
 
 export const SavedAgentChange = Schema.Struct({
+  head: Schema.optionalKey(Schema.String),
   id: TrimmedNonEmptyString,
   kind: ChangeReviewKind,
   secondaryKind: Schema.optionalKey(Schema.Literals(["logic", "visual"])),
@@ -54,6 +60,8 @@ export const SavedAgentChange = Schema.Struct({
 export type SavedAgentChange = typeof SavedAgentChange.Type;
 
 export const SavedAgentReview = Schema.Struct({
+  mainBase: Schema.optionalKey(Schema.String),
+  progressKey: Schema.optionalKey(Schema.String),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   /** The thread whose agent saved it last. */
@@ -88,6 +96,7 @@ export type AgentSaveOutcome =
 export function applyAgentSave(
   saved: SavedAgentReview | null,
   input: {
+    readonly main?: MainBoundary | undefined;
     readonly title?: string | undefined;
     readonly changes: ReadonlyArray<ResolvedAgentChange>;
     readonly savedBy?: ThreadId | undefined;
@@ -103,7 +112,11 @@ export function applyAgentSave(
     };
   }
   let nextId = saved?.nextId ?? 1;
-  const changes = [...(saved?.changes ?? [])];
+  const changes = (saved?.changes ?? []).map((change) =>
+    input.main && !change.head
+      ? { ...change, head: input.main.head, parts: anchorParts(change.parts, input.main) }
+      : change,
+  );
   const results: Array<{ id: string; title: string; status: "added" | "updated" }> = [];
   for (const change of input.changes) {
     const content = {
@@ -122,7 +135,8 @@ export function applyAgentSave(
               meaning: term.meaning.trim(),
             })),
           }),
-      parts: change.parts,
+      ...(input.main ? { head: input.main.head } : {}),
+      parts: input.main ? anchorParts(change.parts, input.main) : change.parts,
     };
     const index = change.id === undefined ? -1 : changes.findIndex((item) => item.id === change.id);
     const existing = changes[index];
@@ -146,6 +160,8 @@ export function applyAgentSave(
     ok: true,
     review: {
       createdAt: saved?.createdAt ?? now,
+      ...(input.main ? { mainBase: input.main.base } : {}),
+      ...(saved?.progressKey ? { progressKey: saved.progressKey } : {}),
       updatedAt: now,
       ...(input.savedBy === undefined ? {} : { savedBy: input.savedBy }),
       ...(title ? { title } : {}),
@@ -334,4 +350,50 @@ export function notPathPages(input: ChangeReviewSaveInput): Array<string> {
       );
     }),
   );
+}
+
+export interface MainBoundary {
+  readonly head: string;
+  readonly base: string;
+  readonly files: ReadonlyArray<ChangeReviewFile>;
+  readonly pending: ReadonlySet<string>;
+  readonly pushedAt?: number;
+  readonly remaining: ReadonlyMap<string, (path: string, pending: boolean) => boolean>;
+}
+
+function anchorParts(parts: SavedAgentChange["parts"], main: MainBoundary) {
+  return parts.map((part) => ({
+    ...part,
+    files: part.files.map((ref) => {
+      const path = matchFile(main.files, ref.path)?.path ?? ref.path;
+      return { ...ref, path, ...(main.pending.has(path) ? { pending: true } : {}) };
+    }),
+  }));
+}
+
+export function currentMainReview(saved: SavedAgentReview | null, main: MainBoundary) {
+  if (!saved || saved.mainBase === main.base) return saved;
+  let trimmed = main.pushedAt !== undefined && Date.parse(saved.createdAt) < main.pushedAt;
+  const changes = saved.changes.flatMap((change) => {
+    if (change.head === undefined) {
+      if (main.pushedAt !== undefined && Date.parse(change.updatedAt) < main.pushedAt) {
+        trimmed = true;
+        return [];
+      }
+      return [change];
+    }
+    const keep = main.remaining.get(change.head);
+    if (!keep) return [change];
+    const parts = change.parts.flatMap((part) => {
+      const files = part.files.filter((ref) => keep(ref.path, ref.pending === true));
+      if (files.length !== part.files.length) trimmed = true;
+      return files.length ? [{ ...part, files }] : [];
+    });
+    return parts.length ? [{ ...change, parts }] : [];
+  });
+  if (!trimmed) return saved;
+  if (!changes.length) return null;
+  // A partial push also changes the grouped steps, so start a fresh progress key.
+  const { title: _title, ...rest } = saved;
+  return { ...rest, changes, progressKey: `${saved.createdAt}-${main.base}` };
 }
