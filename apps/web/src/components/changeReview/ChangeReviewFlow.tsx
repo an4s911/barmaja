@@ -84,7 +84,7 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import {
   buildReviewRequestMessage,
   type ChangeReviewSession,
@@ -605,16 +605,19 @@ function FlowHeader({
       {steps.length > 0 ? (
         <div className="flex min-w-0 items-center gap-3 ps-2 pe-1">
           <span className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-            {steps.map((step, stepIndex) => (
-              <ProgressSegment
-                key={step.id}
-                change={step}
-                number={stepIndex + 1}
-                current={step.id === position}
-                viewed={session.viewed.includes(viewKey(step))}
-                onSelect={() => onGoTo(step.id)}
-              />
-            ))}
+            {/* Toolbar-style: after one step's tooltip shows, the next open at once, even after a brief slip off the strip. */}
+            <TooltipProvider timeout={STEP_TOOLTIP_GRACE_MS}>
+              {steps.map((step, stepIndex) => (
+                <ProgressSegment
+                  key={step.id}
+                  change={step}
+                  number={stepIndex + 1}
+                  current={step.id === position}
+                  viewed={session.viewed.includes(viewKey(step))}
+                  onSelect={() => onGoTo(step.id)}
+                />
+              ))}
+            </TooltipProvider>
           </span>
           <span className="shrink-0 text-xs font-semibold tabular-nums">
             {position === FINISH_POSITION ? <T>Done</T> : `${index + 1} / ${steps.length}`}
@@ -683,6 +686,9 @@ function kindTextClass(kind: ChangeReviewChange["kind"]) {
       ? "text-warning-foreground"
       : "text-muted-foreground";
 }
+
+// Matches the hover delay: a pause shorter than it still counts as moving along the strip.
+const STEP_TOOLTIP_GRACE_MS = 600;
 
 function ProgressSegment({
   change,
