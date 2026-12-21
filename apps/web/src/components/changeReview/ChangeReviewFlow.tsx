@@ -1059,7 +1059,8 @@ function ChangeView({
                     },
                   )}`}
                 </CollapsibleTrigger>
-                <CollapsiblePanel>
+                {/* Clip, not hidden: a hidden panel would trap the code's sticky headers. */}
+                <CollapsiblePanel className="overflow-clip">
                   <PartList review={review} change={change} parts={otherParts} />
                 </CollapsiblePanel>
               </Collapsible>
@@ -1109,7 +1110,8 @@ function FoldRow({
         <span className="min-w-0">{title}</span>
         <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
       </CollapsibleTrigger>
-      <CollapsiblePanel>
+      {/* Clip, not hidden: a hidden panel would trap the code's sticky headers. */}
+      <CollapsiblePanel className="overflow-clip">
         <div className="flex min-w-0 max-w-3xl flex-col gap-3.5 ps-6 pb-4">{children}</div>
       </CollapsiblePanel>
     </Collapsible>
