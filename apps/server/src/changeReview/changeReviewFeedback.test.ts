@@ -5,6 +5,7 @@ import {
   type ChangeReviewProgress,
   EMPTY_CHANGE_REVIEW_PROGRESS,
   ProjectId,
+  changeReviewFeedbackRows,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,6 +14,7 @@ import * as Layer from "effect/Layer";
 
 import {
   buildFeedbackMessage,
+  foldProgress,
   localBaseBranch,
   markSent,
   sentFeedbackOf,
@@ -326,5 +328,75 @@ describe("change review feedback", () => {
       assert.ok(followUp.includes("**Review note**\n\n> Later"));
       assert.ok(!/Push|Revert|t3_change_review_read/.test(followUp));
     }
+  });
+  it("keeps part feedback through a revision that renames its part", () => {
+    const withParts = (titles: ReadonlyArray<string>): ChangeReview => {
+      const base = review("branch:yearly", "Yearly");
+      return {
+        ...base,
+        changes: base.changes.map((change) => ({
+          ...change,
+          parts: titles.map((title) => ({ title, before: "", after: "", hunkIds: ["h1"] })),
+        })),
+      };
+    };
+    const unsentFor = (shown: ChangeReview, source: StoredSource) =>
+      unsentFeedback({
+        sourceKey: "branch:yearly",
+        diffHash: "d1",
+        review: shown,
+        progress: source.progress[shown.diffHash] ?? EMPTY_CHANGE_REVIEW_PROGRESS,
+        verdict: null,
+        sent: sentFeedbackOf(source),
+      });
+    const before = withParts(["Price", "Label"]);
+    let source: StoredSource = withSentTracked({
+      ...EMPTY_STORED_SOURCE,
+      progress: {
+        [before.diffHash]: progress({
+          requests: { a1: "Check rounding.", "a1::Price": "Round it." },
+          comments: { "a1::Label": "Nice." },
+        }),
+      },
+    });
+    const first = unsentFor(before, source)!;
+    assert.deepStrictEqual(first.requests, { a1: "Check rounding.", "a1::Price": "Round it." });
+    const message = buildFeedbackMessage([
+      {
+        source: { key: "branch:yearly", kind: "branch", name: "yearly" },
+        review: before,
+        verdict: null,
+        unsent: first,
+      },
+    ]);
+    assert.ok(
+      message.includes(
+        "**Request**\n\n> Check rounding.\n\nPart: Price\n\n**Request**\n\n> Round it.\n\nPart: Label\n\n**Comment**\n\n> Nice.",
+      ),
+    );
+    source = markSent(source, first);
+
+    // The agent renames "Price"; its request moves up to the change, still counted as sent.
+    const after = withParts(["Yearly price", "Label"]);
+    const rows = changeReviewFeedbackRows(after.changes);
+    const shown = foldProgress(rows, source.progress[after.diffHash]!);
+    assert.deepStrictEqual(shown.requests, {
+      a1: 'Check rounding.\n\nOn the part "Price":\nRound it.',
+    });
+    assert.deepStrictEqual(shown.comments, { "a1::Label": "Nice." });
+    assert.strictEqual(unsentFor(after, source), null);
+    // The reviewer's next save stores the folded copy; nothing turns unsent.
+    source = { ...source, progress: { [after.diffHash]: shown } };
+    assert.strictEqual(unsentFor(after, source), null);
+    source = {
+      ...source,
+      progress: {
+        [after.diffHash]: { ...shown, requests: { ...shown.requests, "a1::Label": "Bigger." } },
+      },
+    };
+    const next = unsentFor(after, source)!;
+    assert.deepStrictEqual(next.requests, { "a1::Label": "Bigger." });
+    source = markSent(source, next, rows);
+    assert.strictEqual(unsentFor(after, source), null);
   });
 });

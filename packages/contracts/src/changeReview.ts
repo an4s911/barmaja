@@ -190,14 +190,14 @@ export const ChangeReviewSource = Schema.Struct({
   /** Steps a reviewer walks, and how many of them are not viewed yet. */
   steps: NonNegativeInt,
   unviewed: NonNegativeInt,
-  /** Barmaja: how many of its steps carry a reviewer comment; unset for none. */
+  /** Barmaja: how many reviewer comments its steps and their parts carry; unset for none. */
   comments: Schema.optionalKey(PositiveInt),
   approved: Schema.Boolean,
   /** Barmaja: rejected for its current diff; never set together with `approved`. */
   rejected: Schema.optionalKey(Schema.Boolean),
   /** Barmaja: the reviewer pressed Request changes; unset once approved or rejected. */
   changesRequested: Schema.optionalKey(Schema.Boolean),
-  /** Barmaja: how many of its steps carry a change request; unset for none. */
+  /** Barmaja: how many change requests its steps and their parts carry; unset for none. */
   requests: Schema.optionalKey(PositiveInt),
   /** Barmaja: some of its verdict, requests, comments or note were not sent to an agent yet. */
   unsentFeedback: Schema.optionalKey(Schema.Boolean),
@@ -227,9 +227,9 @@ export type ChangeReviewProjectState = typeof ChangeReviewProjectState.Type;
 /** A reviewer's progress through one review; kept on the server so every device shares it. */
 export const ChangeReviewProgress = Schema.Struct({
   viewed: Schema.Array(Schema.String),
-  /** Change id → the reviewer's comment. */
+  /** Change id, or `changeReviewPartKey` for one of its parts → the reviewer's comment. */
   comments: Schema.Record(Schema.String, Schema.String),
-  /** Change id → what the reviewer wants changed. */
+  /** Change id, or `changeReviewPartKey` for one of its parts → what the reviewer wants changed. */
   requests: Schema.Record(Schema.String, Schema.String),
   note: Schema.String,
   /** A change id, or `finish` for the summary page. */
@@ -340,6 +340,53 @@ export function changeReviewStepGroups<Change extends ChangeReviewChange>(
     minor: described.filter((change) => change.kind === "minor"),
     undescribed: changes.filter((change) => change.undescribed === true),
   };
+}
+
+/** Barmaja: feedback on one row of a step (a part, or a minor or undescribed member) is kept under this key. */
+export const changeReviewPartKey = (stepId: string, title: string) => `${stepId}::${title}`;
+
+export function changeReviewPartOfKey(key: string) {
+  const at = key.indexOf("::");
+  return at < 0 ? null : { stepId: key.slice(0, at), title: key.slice(at + 2) };
+}
+
+/** Barmaja: each step's rows that take their own feedback, by title; a step of one row has none. */
+export function changeReviewFeedbackRows(
+  changes: ReadonlyArray<ChangeReviewChange>,
+): ReadonlyMap<string, ReadonlyArray<string>> {
+  const { main, minor, undescribed } = changeReviewStepGroups(changes);
+  const rows = new Map<string, ReadonlyArray<string>>();
+  const add = (stepId: string, titles: ReadonlyArray<string>) => {
+    const unique = [...new Set(titles)];
+    rows.set(stepId, unique.length > 1 ? unique : []);
+  };
+  for (const change of main)
+    add(
+      change.id,
+      change.parts.map((part) => part.title),
+    );
+  if (minor.length > 0)
+    add(
+      MINOR_CHANGE_REVIEW_STEP_ID,
+      minor.map((member) => member.title),
+    );
+  if (undescribed.length > 0) {
+    add(
+      UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+      undescribed.map((member) => member.parts[0]?.title ?? member.title),
+    );
+  }
+  return rows;
+}
+
+/** Barmaja: whether a comment or request key names a step, or a row of one, that the review shows. */
+export function isChangeReviewFeedbackKey(
+  rows: ReadonlyMap<string, ReadonlyArray<string>>,
+  key: string,
+) {
+  if (rows.has(key)) return true;
+  const part = changeReviewPartOfKey(key);
+  return part !== null && (rows.get(part.stepId)?.includes(part.title) ?? false);
 }
 
 const updateCount = (changes: ReadonlyArray<ChangeReviewChange>) =>

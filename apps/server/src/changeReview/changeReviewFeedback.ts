@@ -6,13 +6,21 @@ import {
   type ChangeReviewSource,
   MINOR_CHANGE_REVIEW_STEP_ID,
   UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+  changeReviewFeedbackRows,
+  changeReviewPartKey,
+  changeReviewPartOfKey,
   changeReviewStepGroups,
+  isChangeReviewFeedbackKey,
 } from "@t3tools/contracts";
 
 import { reviewHeading, reviewQuote } from "@t3tools/shared/changeReviewMessage";
 import type { SentFeedback, SentReviewFeedback, StoredSource } from "./changeReviewStore.ts";
 
 /** Barmaja: which feedback is new since it was last sent, and the message that sends it. */
+
+const MARKED_TERM = /«([^«»\n]+)»/g;
+const plainText = (text: string) =>
+  text.replace(MARKED_TERM, (_match, term: string) => term.trim());
 
 const EMPTY_SENT_REVIEW: SentReviewFeedback = { requests: {}, comments: {}, note: "" };
 
@@ -90,7 +98,50 @@ function reviewSteps(review: ChangeReview): Array<Step> {
   return steps;
 }
 
-/** Feedback on the review's own steps that differs from what was last sent. */
+type FeedbackRows = ReturnType<typeof changeReviewFeedbackRows>;
+
+/**
+ * Part feedback whose part a revision removed joins its step's own, naming the part, so none of it
+ * is lost. Sorted, so progress and its sent copy fold to the same text.
+ */
+export function foldPartFeedback(
+  rows: FeedbackRows,
+  texts: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const moved = Object.entries(texts)
+    .flatMap(([key, text]) => {
+      const part = changeReviewPartOfKey(key);
+      return part !== null && rows.has(part.stepId) && !isChangeReviewFeedbackKey(rows, key)
+        ? [{ key, ...part, text: text.trim() }]
+        : [];
+    })
+    .toSorted((left, right) => (left.key < right.key ? -1 : 1));
+  if (moved.length === 0) return texts;
+  const gone = new Set(moved.map(({ key }) => key));
+  const folded: Record<string, string> = Object.fromEntries(
+    Object.entries(texts).filter(([key]) => !gone.has(key)),
+  );
+  for (const { stepId, title, text } of moved) {
+    if (text.length === 0) continue;
+    const own = folded[stepId]?.trim() ?? "";
+    const note = `On the part "${plainText(title)}":\n${text}`;
+    folded[stepId] = own.length === 0 ? note : `${own}\n\n${note}`;
+  }
+  return folded;
+}
+
+export const foldProgress = (
+  rows: FeedbackRows,
+  progress: ChangeReviewProgress,
+): ChangeReviewProgress => {
+  const comments = foldPartFeedback(rows, progress.comments);
+  const requests = foldPartFeedback(rows, progress.requests);
+  return comments === progress.comments && requests === progress.requests
+    ? progress
+    : { ...progress, comments, requests };
+};
+
+/** Feedback on the review's own steps and their parts that differs from what was last sent. */
 export function unsentFeedback(input: {
   readonly sourceKey: string;
   readonly diffHash: string;
@@ -99,14 +150,20 @@ export function unsentFeedback(input: {
   readonly verdict: "approved" | "rejected" | null;
   readonly sent: SentFeedback;
 }): ChangeReviewSentFeedback | null {
-  const stepIds = new Set(reviewSteps(input.review).map((step) => step.id));
+  const rows = changeReviewFeedbackRows(input.review.changes);
   const sentReview = input.sent.reviews[input.review.diffHash] ?? EMPTY_SENT_REVIEW;
-  const fresh = (texts: Readonly<Record<string, string>>, sent: Readonly<Record<string, string>>) =>
-    Object.fromEntries(
-      trimmedEntries(texts).filter(
-        ([id, text]) => stepIds.has(id) && text !== (sent[id] ?? "").trim(),
+  const fresh = (
+    texts: Readonly<Record<string, string>>,
+    sent: Readonly<Record<string, string>>,
+  ) => {
+    const sentFolded = foldPartFeedback(rows, sent);
+    return Object.fromEntries(
+      trimmedEntries(foldPartFeedback(rows, texts)).filter(
+        ([id, text]) =>
+          isChangeReviewFeedbackKey(rows, id) && text !== (sentFolded[id] ?? "").trim(),
       ),
     );
+  };
   // An approval or rejection answers the review; change requests written before it are dropped.
   const requests =
     input.verdict === null ? fresh(input.progress.requests, sentReview.requests) : {};
@@ -129,10 +186,25 @@ export function unsentFeedback(input: {
   return empty ? null : item;
 }
 
-/** Records feedback as sent; later edits differ from it, so they count as unsent again. */
-export function markSent(source: StoredSource, item: ChangeReviewSentFeedback): StoredSource {
+/**
+ * Records feedback as sent; later edits differ from it, so they count as unsent again. `rows` are
+ * the review's current ones, so what was sent on a removed part is kept as folded, like the progress.
+ */
+export function markSent(
+  source: StoredSource,
+  item: ChangeReviewSentFeedback,
+  rows?: FeedbackRows,
+): StoredSource {
   const sent = sentFeedbackOf(source);
-  const review = sent.reviews[item.reviewDiffHash] ?? EMPTY_SENT_REVIEW;
+  const stored = sent.reviews[item.reviewDiffHash] ?? EMPTY_SENT_REVIEW;
+  const review =
+    rows === undefined
+      ? stored
+      : {
+          ...stored,
+          requests: foldPartFeedback(rows, stored.requests),
+          comments: foldPartFeedback(rows, stored.comments),
+        };
   // Old reviews go once their progress is no longer kept.
   const kept = Object.entries(sent.reviews).filter(
     ([hash]) => hash !== item.reviewDiffHash && source.progress[hash] !== undefined,
@@ -155,10 +227,6 @@ export function markSent(source: StoredSource, item: ChangeReviewSentFeedback): 
     },
   };
 }
-
-const MARKED_TERM = /«([^«»\n]+)»/g;
-const plainText = (text: string) =>
-  text.replace(MARKED_TERM, (_match, term: string) => term.trim());
 
 type FeedbackSource = Pick<
   ChangeReviewSource,
@@ -252,11 +320,12 @@ function feedbackSection(
   { source, review, verdict, unsent }: FeedbackSection,
   remotes: ReadonlyArray<string>,
 ) {
-  const steps = reviewSteps(review).filter(
-    ({ id }) => unsent.requests[id] !== undefined || unsent.comments[id] !== undefined,
-  );
+  const rows = changeReviewFeedbackRows(review.changes);
+  const keys = [...new Set([...Object.keys(unsent.requests), ...Object.keys(unsent.comments)])];
+  const stepOf = (key: string) => changeReviewPartOfKey(key)?.stepId ?? key;
+  const steps = reviewSteps(review).filter(({ id }) => keys.some((key) => stepOf(key) === id));
   const requests = Object.keys(unsent.requests).length > 0;
-  const comments = steps.some(({ id }) => unsent.comments[id] !== undefined);
+  const comments = Object.keys(unsent.comments).length > 0;
   const status =
     verdict !== null
       ? unsent.verdict === undefined
@@ -281,18 +350,27 @@ function feedbackSection(
     if (comments) instructions.push("Comments are for context only. Do not change code for them.");
   } else if (steps.length > 0) {
     if (requests) instructions.push("Make the requested changes.");
-    if (steps.some(({ id }) => unsent.requests[id] === undefined)) {
+    if (Object.keys(unsent.comments).some((key) => unsent.requests[key] === undefined)) {
       instructions.push("Act on standalone comments only where they identify a real problem.");
     }
     instructions.push("Keep everything else unchanged and report what changed for each item.");
   }
   if (unsent.note !== undefined) blocks.push(reviewQuote("Review note", unsent.note));
-  for (const step of steps) {
-    blocks.push(describeStep(review, step).join("  \n"));
-    const request = unsent.requests[step.id];
-    const comment = unsent.comments[step.id];
+  const quotes = (key: string) => {
+    const request = unsent.requests[key];
+    const comment = unsent.comments[key];
     if (request !== undefined) blocks.push(reviewQuote("Request", request));
     if (comment !== undefined) blocks.push(reviewQuote("Comment", comment));
+  };
+  for (const step of steps) {
+    blocks.push(describeStep(review, step).join("  \n"));
+    quotes(step.id);
+    for (const title of rows.get(step.id) ?? []) {
+      const key = changeReviewPartKey(step.id, title);
+      if (unsent.requests[key] === undefined && unsent.comments[key] === undefined) continue;
+      blocks.push(`Part: ${plainText(title)}`);
+      quotes(key);
+    }
   }
   if (instructions.length) {
     blocks.push(["**Agent instructions**", ...instructions.map((line) => `- ${line}`)].join("\n"));

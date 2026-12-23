@@ -16,7 +16,11 @@ import type {
   ProjectId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { UNDESCRIBED_CHANGE_REVIEW_STEP_ID } from "@t3tools/contracts";
+import {
+  UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
+  changeReviewFeedbackRows,
+  changeReviewPartKey,
+} from "@t3tools/contracts";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowRightIcon,
@@ -472,6 +476,9 @@ export function ChangeReviewFlow({
                       comments: { ...previous.comments, [change.id]: text },
                     }))
                   }
+                  onPartFeedback={(kind, key, text) =>
+                    update((previous) => ({ [kind]: { ...previous[kind], [key]: text } }))
+                  }
                   startLost={source?.startLost ?? false}
                   canAsk={canAsk && !busy}
                   onUpdate={() => void askAgent("update")}
@@ -868,6 +875,7 @@ function ChangeView({
   total,
   session,
   onComment,
+  onPartFeedback,
   startLost,
   canAsk,
   onUpdate,
@@ -878,6 +886,7 @@ function ChangeView({
   total: number;
   session: ChangeReviewSession;
   onComment: (text: string) => void;
+  onPartFeedback: PartFeedbackTarget["onSave"];
   startLost: boolean;
   canAsk: boolean;
   onUpdate: () => void;
@@ -885,6 +894,17 @@ function ChangeView({
   const gt = useGT();
   const comment = session.comments[change.id] ?? "";
   const request = session.requests[change.id] ?? "";
+  const feedback: PartFeedbackTarget = {
+    stepId: change.id,
+    rows: changeReviewFeedbackRows(review.changes).get(change.id) ?? [],
+    session,
+    onSave: onPartFeedback,
+  };
+  const requested =
+    request.trim().length > 0 ||
+    feedback.rows.some(
+      (title) => (session.requests[changeReviewPartKey(change.id, title)] ?? "").trim().length > 0,
+    );
   const updates = stepUpdates(change);
   // The artifact leads a change with its screenshots; the parts without them follow as numbered rows.
   const visualParts = change.members ? [] : change.parts.filter(partHasShots);
@@ -925,7 +945,7 @@ function ChangeView({
             </Badge>
           ) : null}
           {stepHasUncommitted(review, change) ? <UncommittedBadge /> : null}
-          {request.trim().length > 0 ? (
+          {requested ? (
             <Badge variant="error">
               <FlagIcon />
               <T>Change requested</T>
@@ -1032,14 +1052,22 @@ function ChangeView({
           key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}
           className="flex flex-col gap-3.5"
         >
-          {visualOnly && visualParts.length === 1 ? null : (
-            <h2 className="text-lg font-semibold">
-              {visualParts.length === 1 ? (
-                <T>What it looks like</T>
-              ) : (
-                <Marked text={changePart.title} />
-              )}
-            </h2>
+          {visualOnly &&
+          visualParts.length === 1 &&
+          !feedback.rows.includes(changePart.title) ? null : (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-start gap-2">
+                <h2 className="min-w-0 flex-1 text-lg font-semibold">
+                  {visualParts.length === 1 ? (
+                    <T>What it looks like</T>
+                  ) : (
+                    <Marked text={changePart.title} />
+                  )}
+                </h2>
+                <PartFeedbackButtons target={feedback} title={changePart.title} />
+              </div>
+              <PartFeedbackQuotes target={feedback} title={changePart.title} />
+            </div>
           )}
           {singlePage(changePart) === "added" && changePart.page !== undefined ? (
             <code className="w-fit rounded-md border bg-foreground/5 px-2 py-1 font-mono text-sm">
@@ -1067,7 +1095,12 @@ function ChangeView({
                 </CollapsibleTrigger>
                 {/* Clip, not hidden: a hidden panel would trap the code's sticky headers. */}
                 <CollapsiblePanel className="overflow-clip">
-                  <PartList review={review} change={change} parts={otherParts} />
+                  <PartList
+                    review={review}
+                    change={change}
+                    parts={otherParts}
+                    feedback={feedback}
+                  />
                 </CollapsiblePanel>
               </Collapsible>
             ) : null}
@@ -1082,11 +1115,12 @@ function ChangeView({
               review={review}
               member={member}
               number={memberIndex + 1}
+              feedback={feedback}
             />
           ))}
         </div>
       ) : otherParts.length === 0 || visualParts.length > 0 ? null : (
-        <PartList review={review} change={change} parts={otherParts} />
+        <PartList review={review} change={change} parts={otherParts} feedback={feedback} />
       )}
     </>
   );
@@ -1099,23 +1133,39 @@ function PartNumber({ number }: { number: number }) {
   return <span className="w-4 shrink-0 text-sm text-muted-foreground tabular-nums">{number}</span>;
 }
 
-/** One closed line (number, title, chevron) that opens to its content. */
+/**
+ * One closed line (number, title, chevron) that opens to its content. Its feedback buttons sit
+ * beside the trigger, not in it, so pressing one never toggles the row.
+ */
 function FoldRow({
   number,
   title,
+  feedback,
+  feedbackTitle,
   children,
 }: {
   number: number;
   title: ReactNode;
+  feedback?: PartFeedbackTarget;
+  /** The row's title as feedback keys it, when it differs from what `title` shows. */
+  feedbackTitle?: string;
   children: ReactNode;
 }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger className="group flex min-h-10 w-full items-baseline gap-2 py-2.5 text-start font-medium">
-        <PartNumber number={number} />
-        <span className="min-w-0">{title}</span>
-        <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
-      </CollapsibleTrigger>
+      <div className="group/row flex items-start gap-2">
+        <CollapsibleTrigger className="group peer flex min-h-10 min-w-0 flex-1 items-baseline gap-2 py-2.5 text-start font-medium">
+          <PartNumber number={number} />
+          <span className="min-w-0">{title}</span>
+          <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
+        </CollapsibleTrigger>
+        {feedback && feedbackTitle !== undefined ? (
+          <PartFeedbackButtons target={feedback} title={feedbackTitle} quiet />
+        ) : null}
+      </div>
+      {feedback && feedbackTitle !== undefined ? (
+        <PartFeedbackQuotes target={feedback} title={feedbackTitle} className="ps-6 pb-2.5" />
+      ) : null}
       {/* Clip, not hidden: a hidden panel would trap the code's sticky headers. */}
       <CollapsiblePanel className="overflow-clip">
         <div className="flex min-w-0 max-w-3xl flex-col gap-3.5 ps-6 pb-4">{children}</div>
@@ -1129,10 +1179,12 @@ function PartList({
   review,
   change,
   parts,
+  feedback,
 }: {
   review: ChangeReview;
   change: ChangeReviewChange;
   parts: ReadonlyArray<ChangeReviewPart>;
+  feedback: PartFeedbackTarget;
 }) {
   return (
     <div className="flex flex-col">
@@ -1141,6 +1193,8 @@ function PartList({
           key={`${change.id}:${changePart.title}:${changePart.hunkIds.join(",")}`}
           number={partIndex + 1}
           title={<Marked text={changePart.title} />}
+          feedback={feedback}
+          feedbackTitle={changePart.title}
         >
           <PartBody review={review} part={changePart} />
         </FoldRow>
@@ -1154,16 +1208,20 @@ function MinorMemberView({
   review,
   member,
   number,
+  feedback,
 }: {
   review: ChangeReview;
   member: ChangeReviewChange;
   number: number;
+  feedback: PartFeedbackTarget;
 }) {
   if (member.undescribed === true) {
     return (
       <FoldRow
         number={number}
         title={<span className="font-mono text-sm break-all">{member.parts[0]?.title}</span>}
+        feedback={feedback}
+        feedbackTitle={member.parts[0]?.title ?? member.title}
       >
         {member.parts.map((memberPart) => (
           <PartBody
@@ -1176,7 +1234,12 @@ function MinorMemberView({
     );
   }
   return (
-    <FoldRow number={number} title={<Marked text={member.title} />}>
+    <FoldRow
+      number={number}
+      title={<Marked text={member.title} />}
+      feedback={feedback}
+      feedbackTitle={member.title}
+    >
       {member.why.length > 0 ? (
         <p className="text-muted-foreground">
           <T>
@@ -1210,6 +1273,134 @@ function MinorMemberView({
         </div>
       ))}
     </FoldRow>
+  );
+}
+
+/** Where a step's rows keep their own comments and requests; `rows` are the titles that take them. */
+type PartFeedbackTarget = {
+  readonly stepId: string;
+  readonly rows: ReadonlyArray<string>;
+  readonly session: ChangeReviewSession;
+  readonly onSave: (kind: "comments" | "requests", key: string, text: string) => void;
+};
+
+function partFeedback(target: PartFeedbackTarget, title: string) {
+  if (!target.rows.includes(title)) return null;
+  const key = changeReviewPartKey(target.stepId, title);
+  return {
+    key,
+    comment: target.session.comments[key]?.trim() ?? "",
+    request: target.session.requests[key]?.trim() ?? "",
+  };
+}
+
+/** A part's Comment and Request change buttons; `quiet` ones stay faint until wanted. */
+function PartFeedbackButtons({
+  target,
+  title,
+  quiet = false,
+}: {
+  target: PartFeedbackTarget;
+  title: string;
+  quiet?: boolean;
+}) {
+  const gt = useGT();
+  const feedback = partFeedback(target, title);
+  if (feedback === null) return null;
+  const { key, comment, request } = feedback;
+  const name = plainText(title);
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 gap-0.5 pt-1.5",
+        // Touch has no hover, so the buttons stay at full strength there.
+        quiet &&
+          comment.length === 0 &&
+          request.length === 0 &&
+          "opacity-40 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 has-data-[popup-open]:opacity-100 peer-data-[panel-open]:opacity-100 pointer-coarse:opacity-100",
+      )}
+    >
+      <NotePopover
+        key={`comment:${key}`}
+        value={comment}
+        title={gt`Comment on this part`}
+        placeholder={gt`What do you think of this part?`}
+        saveLabel={gt`Save comment`}
+        onSave={(text) => target.onSave("comments", key, text)}
+        trigger={
+          <Button
+            size="icon-xs"
+            variant={comment.length > 0 ? "secondary" : "ghost-muted"}
+            aria-label={
+              comment.length > 0
+                ? gt`Edit comment on ${{ part: name }}`
+                : gt`Comment on ${{ part: name }}`
+            }
+          />
+        }
+      >
+        <MessageSquareIcon />
+      </NotePopover>
+      <NotePopover
+        key={`request:${key}`}
+        value={request}
+        title={gt`Request a change to this part`}
+        placeholder={gt`Say what should be different. It's sent with your review at the end.`}
+        saveLabel={gt`Save request`}
+        onSave={(text) => target.onSave("requests", key, text)}
+        trigger={
+          <Button
+            size="icon-xs"
+            variant={request.length > 0 ? "warning-outline" : "ghost-muted"}
+            aria-label={
+              request.length > 0
+                ? gt`Edit change request on ${{ part: name }}`
+                : gt`Request change on ${{ part: name }}`
+            }
+          />
+        }
+      >
+        <FlagIcon />
+      </NotePopover>
+    </span>
+  );
+}
+
+/** A part's saved request and comment, quoted under its title. */
+function PartFeedbackQuotes({
+  target,
+  title,
+  className,
+}: {
+  target: PartFeedbackTarget;
+  title: string;
+  className?: string;
+}) {
+  const feedback = partFeedback(target, title);
+  if (feedback === null || (feedback.request.length === 0 && feedback.comment.length === 0)) {
+    return null;
+  }
+  return (
+    <div className={cn("flex max-w-2xl flex-col gap-2 text-sm", className)}>
+      {feedback.request.length > 0 ? (
+        <div className="flex flex-col gap-0.5 border-s-2 border-warning ps-3">
+          <span className="flex items-center gap-1 text-xs font-medium text-warning-foreground">
+            <FlagIcon className="size-3" />
+            <T>Change requested</T>
+          </span>
+          <p className="line-clamp-2 whitespace-pre-wrap">{feedback.request}</p>
+        </div>
+      ) : null}
+      {feedback.comment.length > 0 ? (
+        <div className="flex flex-col gap-0.5 border-s-2 border-border ps-3">
+          <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+            <MessageSquareIcon className="size-3" />
+            <T>Comment</T>
+          </span>
+          <p className="line-clamp-2 whitespace-pre-wrap">{feedback.comment}</p>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -2590,15 +2781,24 @@ function FinishView({
   const gt = useGT();
   const main = reviewSteps(review);
   const viewedMain = main.filter((change) => session.viewed.includes(viewKey(change))).length;
-  const feedback = main.flatMap((change, changeIndex) => {
-    const request = session.requests[change.id]?.trim() ?? "";
-    const comment = session.comments[change.id]?.trim() ?? "";
-    return request.length === 0 && comment.length === 0
-      ? []
-      : [{ change, number: changeIndex + 1, request, comment }];
+  const rows = changeReviewFeedbackRows(review.changes);
+  const textsAt = (key: string) => ({
+    request: session.requests[key]?.trim() ?? "",
+    comment: session.comments[key]?.trim() ?? "",
   });
-  const requestCount = feedback.filter((item) => item.request.length > 0).length;
-  const commentCount = feedback.filter((item) => item.comment.length > 0).length;
+  const feedback = main.flatMap((change, changeIndex) => {
+    const parts = (rows.get(change.id) ?? []).flatMap((title) => {
+      const texts = textsAt(changeReviewPartKey(change.id, title));
+      return texts.request.length === 0 && texts.comment.length === 0 ? [] : [{ title, ...texts }];
+    });
+    const own = textsAt(change.id);
+    return own.request.length === 0 && own.comment.length === 0 && parts.length === 0
+      ? []
+      : [{ change, number: changeIndex + 1, ...own, parts }];
+  });
+  const items = feedback.flatMap((item) => [item, ...item.parts]);
+  const requestCount = items.filter((item) => item.request.length > 0).length;
+  const commentCount = items.filter((item) => item.comment.length > 0).length;
   const requested = verdict === null && session.requestedAt !== null;
   const canRequest = hasFeedback(session) && !busy;
   return (
@@ -2649,7 +2849,7 @@ function FinishView({
             <span
               className={cn(
                 "grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold",
-                item.request.length > 0
+                item.request.length > 0 || item.parts.some((value) => value.request.length > 0)
                   ? "bg-destructive text-white"
                   : "bg-secondary text-secondary-foreground",
               )}
@@ -2674,6 +2874,27 @@ function FinishView({
                   </T>
                 </span>
               ) : null}
+              {item.parts.map((value) => (
+                <span key={value.title} className="mt-1 flex flex-col gap-0.5 border-s-2 ps-3">
+                  <span className="text-xs text-muted-foreground">
+                    {gt`Part · ${{ title: plainText(value.title) }}`}
+                  </span>
+                  {value.request.length > 0 ? (
+                    <span className="text-sm">
+                      <T>
+                        Requested: <Var>{value.request}</Var>
+                      </T>
+                    </span>
+                  ) : null}
+                  {value.comment.length > 0 ? (
+                    <span className="text-sm text-muted-foreground">
+                      <T>
+                        Comment: <Var>{value.comment}</Var>
+                      </T>
+                    </span>
+                  ) : null}
+                </span>
+              ))}
             </span>
           </button>
         ))}

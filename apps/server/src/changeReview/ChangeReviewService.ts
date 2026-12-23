@@ -26,9 +26,8 @@ import {
   type ThreadId,
   changeReviewPullRequestKey,
   changeReviewStepKeys,
-  MINOR_CHANGE_REVIEW_STEP_ID,
-  UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
-  changeReviewStepGroups,
+  changeReviewFeedbackRows,
+  isChangeReviewFeedbackKey,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -61,6 +60,7 @@ import { parseReviewDiff, reviewDiffMaterial } from "./changeReviewDiff.ts";
 import {
   buildFeedbackMessage,
   type FeedbackSection,
+  foldProgress,
   markSent,
   sentFeedbackOf,
   unsentFeedback,
@@ -442,18 +442,14 @@ const make = Effect.gen(function* () {
     entry.truncated = parsed.truncated;
   });
 
-  /** Comments the review shows: one per main change, plus one for the minor-changes step. */
-  const commentedSteps = (
-    changes: ChangeReview["changes"],
-    comments: Readonly<Record<string, string>>,
-  ) => {
-    const { main, minor, undescribed } = changeReviewStepGroups(changes);
-    const ids = new Set(main.map(({ id }) => id));
-    if (minor.length > 0) ids.add(MINOR_CHANGE_REVIEW_STEP_ID);
-    if (undescribed.length > 0) ids.add(UNDESCRIBED_CHANGE_REVIEW_STEP_ID);
-    return Object.entries(comments).filter(([id, text]) => ids.has(id) && text.trim().length > 0)
-      .length;
-  };
+  /** Comments or requests the review shows, on its steps and their parts. */
+  const feedbackCount = (
+    rows: ReturnType<typeof changeReviewFeedbackRows>,
+    texts: Readonly<Record<string, string>>,
+  ) =>
+    Object.entries(texts).filter(
+      ([key, text]) => isChangeReviewFeedbackKey(rows, key) && text.trim().length > 0,
+    ).length;
 
   /** The review shown for a source: the newer of the agents' saved one and the generated one. */
   const deriveReview = (
@@ -511,10 +507,14 @@ const make = Effect.gen(function* () {
         changes: [],
       };
     }
-    const progress = own.progress[review.diffHash] ?? EMPTY_CHANGE_REVIEW_PROGRESS;
+    const rows = changeReviewFeedbackRows(review.changes);
+    const progress = foldProgress(
+      rows,
+      own.progress[review.diffHash] ?? EMPTY_CHANGE_REVIEW_PROGRESS,
+    );
     const steps = changeReviewStepKeys(review.changes);
-    const comments = commentedSteps(review.changes, progress.comments);
-    const requests = commentedSteps(review.changes, progress.requests);
+    const comments = feedbackCount(rows, progress.comments);
+    const requests = feedbackCount(rows, progress.requests);
     const verdict = verdictOf(own, entry.diffHash);
     const unsent = unsentFeedback({
       sourceKey: entry.key,
@@ -570,7 +570,7 @@ const make = Effect.gen(function* () {
         : review.source === "none" || review.outdated
           ? files
           : [];
-    return { review, progress, source, uncovered, verdict, unsent };
+    return { review, progress, source, uncovered, verdict, unsent, rows };
   };
 
   const currentProjectState = Effect.fn("ChangeReviewService.currentProjectState")(function* (
@@ -734,13 +734,15 @@ const make = Effect.gen(function* () {
   const markFeedbackSent: ChangeReviewService["Service"]["markFeedbackSent"] = Effect.fn(
     "ChangeReviewService.markFeedbackSent",
   )(function* ({ projectId, sources }) {
+    const cache = yield* ensureCache(projectId);
     yield* updateStored(projectId, (stored) =>
       Effect.succeed(
-        sources.reduce(
-          (current, item) =>
-            withSource(current, item.sourceKey, (source) => markSent(source, item)),
-          stored,
-        ),
+        sources.reduce((current, item) => {
+          const entry = cache.entries.find((candidate) => candidate.key === item.sourceKey);
+          const derived = entry === undefined ? null : deriveReview(projectId, entry, stored);
+          const rows = derived?.review.diffHash === item.reviewDiffHash ? derived.rows : undefined;
+          return withSource(current, item.sourceKey, (source) => markSent(source, item, rows));
+        }, stored),
       ),
     ).pipe(Effect.mapError((cause) => failure("The sent feedback could not be recorded.", cause)));
     yield* PubSub.publish(changes, projectId);
