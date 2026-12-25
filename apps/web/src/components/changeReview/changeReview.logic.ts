@@ -10,7 +10,7 @@ import {
   EMPTY_CHANGE_REVIEW_PROGRESS,
   UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
   changeReviewStepGroups,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
 import { reviewHeading } from "@t3tools/shared/changeReviewMessage";
 
 /** Where the reviewer is and what they wrote; the server keeps it per source and diff. */

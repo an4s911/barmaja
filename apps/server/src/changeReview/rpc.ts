@@ -1,4 +1,5 @@
-import { WS_METHODS, type VcsCreateWorktreeInput } from "@t3tools/contracts";
+import type { VcsCreateWorktreeInput } from "@t3tools/contracts/git";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as ChangeReviewService from "./ChangeReviewService.ts";
 

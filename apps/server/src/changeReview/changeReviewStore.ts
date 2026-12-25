@@ -1,3 +1,4 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChangeReview,
   ChangeReviewStart,
@@ -6,9 +7,8 @@ import {
   ChangeReviewPullRequestRef,
   type ChangeReviewBox,
   type ChangeReviewImage,
-  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,

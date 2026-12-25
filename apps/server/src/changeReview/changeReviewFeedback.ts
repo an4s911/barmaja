@@ -11,7 +11,7 @@ import {
   changeReviewPartOfKey,
   changeReviewStepGroups,
   isChangeReviewFeedbackKey,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
 
 import { reviewHeading, reviewQuote } from "@t3tools/shared/changeReviewMessage";
 import type { SentFeedback, SentReviewFeedback, StoredSource } from "./changeReviewStore.ts";

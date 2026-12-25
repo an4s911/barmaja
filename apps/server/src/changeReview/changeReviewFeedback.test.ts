@@ -1,12 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChangeReview,
   type ChangeReviewProgress,
   EMPTY_CHANGE_REVIEW_PROGRESS,
-  ProjectId,
   changeReviewFeedbackRows,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

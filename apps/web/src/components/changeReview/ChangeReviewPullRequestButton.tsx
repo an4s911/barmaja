@@ -1,4 +1,6 @@
-import type { EnvironmentId, ProjectId, PullRequestRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { T, useGT } from "gt-react";
 import { CheckIcon, ListChecksIcon } from "lucide-react";
 import { createContext, useContext, useState, type ComponentType } from "react";

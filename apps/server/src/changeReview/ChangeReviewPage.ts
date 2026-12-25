@@ -2,7 +2,7 @@
 import type * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 
-import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,5 +1,5 @@
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import type { ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { FolderIcon, ListChecksIcon } from "lucide-react";
 import { useState } from "react";

@@ -1,3 +1,4 @@
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChangeReview,
   type ChangeReviewApproveInput,
@@ -22,13 +23,11 @@ import {
   type ChangeReviewSourceInput,
   type ChangeReviewSourceState,
   EMPTY_CHANGE_REVIEW_PROGRESS,
-  type ProjectId,
-  type ThreadId,
   changeReviewPullRequestKey,
   changeReviewStepKeys,
   changeReviewFeedbackRows,
   isChangeReviewFeedbackKey,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";

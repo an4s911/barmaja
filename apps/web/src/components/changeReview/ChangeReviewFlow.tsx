@@ -4,6 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChangeReview,
   ChangeReviewChange,
@@ -12,15 +13,13 @@ import type {
   ChangeReviewLink,
   ChangeReviewSource,
   ChangeReviewTerm,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
   changeReviewFeedbackRows,
   changeReviewPartKey,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowRightIcon,

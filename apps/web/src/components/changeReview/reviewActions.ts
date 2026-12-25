@@ -1,4 +1,4 @@
-import type { ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-react";
 import { ListChecks } from "lucide-react";
 import { createContext, useContext } from "react";

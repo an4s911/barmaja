@@ -6,12 +6,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ChangeReviewSource,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ChangeReviewSource } from "@t3tools/contracts/changeReview";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,

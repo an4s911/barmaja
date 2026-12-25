@@ -1,4 +1,4 @@
-import { CheckpointScopeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { CheckpointScopeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ChangeReviewTurnEvents } from "../changeReview/ChangeReviewTurnEvents.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

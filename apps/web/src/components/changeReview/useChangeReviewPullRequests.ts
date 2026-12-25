@@ -3,7 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ChangeReviewPullRequestRef, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ChangeReviewPullRequestRef } from "@t3tools/contracts/changeReview";
 import { msg, useMessages } from "gt-react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";

@@ -1,4 +1,4 @@
-import type { ChangeReviewFile, ChangeReviewHunk } from "@t3tools/contracts";
+import type { ChangeReviewFile, ChangeReviewHunk } from "@t3tools/contracts/changeReview";
 import * as Effect from "effect/Effect";
 
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";

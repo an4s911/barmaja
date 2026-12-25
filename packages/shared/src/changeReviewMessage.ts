@@ -1,4 +1,4 @@
-import type { ChangeReviewSource } from "@t3tools/contracts";
+import type { ChangeReviewSource } from "@t3tools/contracts/changeReview";
 
 export function reviewHeading(
   source: Pick<ChangeReviewSource, "key" | "kind" | "branch" | "pullRequest">,

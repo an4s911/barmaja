@@ -1,4 +1,5 @@
-import { changeReviewPullRequestKey, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { changeReviewPullRequestKey } from "@t3tools/contracts/changeReview";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import * as ChangeReviewService from "../../../changeReview/ChangeReviewService.ts";

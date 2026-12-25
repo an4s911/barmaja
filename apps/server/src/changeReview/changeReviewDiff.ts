@@ -2,8 +2,8 @@ import type {
   ChangeReviewChange,
   ChangeReviewFile,
   ChangeReviewHunk,
-  ThreadTurnRepositoryDiff,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
+import type { ThreadTurnRepositoryDiff } from "@t3tools/contracts/checkpointDiff";
 import { classifyChangedFile } from "@t3tools/shared/changedFileKind";
 
 // Bounds what one review sends over the socket; the diff panel still shows everything.

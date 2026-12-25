@@ -1,3 +1,4 @@
+import { NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
   ChangeReviewAgentFile,
   type ChangeReviewAgentChange,
@@ -11,10 +12,7 @@ import {
   ChangeReviewLink,
   ChangeReviewScreenChange,
   ChangeReviewTerm,
-  NonNegativeInt,
-  ThreadId,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
 import * as Schema from "effect/Schema";
 
 import { fileChange } from "./changeReviewDiff.ts";

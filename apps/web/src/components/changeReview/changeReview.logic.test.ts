@@ -1,9 +1,9 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChangeReview,
   changeReviewStepKeys,
-  ProjectId,
   UNDESCRIBED_CHANGE_REVIEW_STEP_ID,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/changeReview";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
