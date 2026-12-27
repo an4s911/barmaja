@@ -585,6 +585,7 @@ function SidebarUpdateControl() {
                 }
               : {})}
           />
+          <ForkSyncConflictDot />
         </SidebarMenuItem>
       );
     } else {
@@ -641,7 +642,7 @@ function SidebarUpdateControl() {
       control = (
         <SidebarMenuItem
           data-sidebar-update=""
-          className="relative ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0"
+          className="ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0"
         >
           <ForkSyncConflictDot />
           <Popover
@@ -727,6 +728,7 @@ function SidebarUpdateControl() {
       ) : null}
       {control}
       {confirmDialog}
+      {control === null ? <ForkSyncConflictDot standalone /> : null}
     </>
   );
 }

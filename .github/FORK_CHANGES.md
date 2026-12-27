@@ -57,9 +57,9 @@ Good to know:
 - While change review is off, agents do not see the change-review tools.
 - Web and desktop; on a phone, use the standalone page.
 
-### Upstream sync warning on the update button
+### Upstream sync warning in the sidebar
 
-A yellow dot appears on the sidebar update button while the fork's automatic upstream sync is blocked by a conflict (an open `sync-conflict` issue in this repo). Click the dot to open the issue. The app checks every 30 minutes.
+A yellow dot appears in the sidebar footer while the fork's automatic upstream sync is blocked by a conflict (an open `sync-conflict` issue in this repo). It sits on the update button when that shows, and otherwise takes the update button's place on its own, since no new releases ship during a conflict. Click the dot to open the issue. The app checks every 30 minutes.
 
 Turn on **Sync warnings** in Settings → Barmaja in the desktop app. It is off by default. Existing values of `forkSyncWarningsEnabled` still apply.
 
