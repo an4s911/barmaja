@@ -138,9 +138,6 @@ export const make = Effect.gen(function* () {
       platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory) : null;
 
     if (linux !== null) {
-      if (readCommandLineSwitchValue(Electron.app.commandLine, "ozone-platform") === "wayland") {
-        watchForWaylandWithoutOutputs(linux.isDevelopment);
-      }
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
         homeDirectory,
@@ -286,4 +283,18 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.mergeAll(
   ElectronProtocol.layerSchemePrivileges,
   Layer.effect(DesktopPreReadyElectronOptions, make),
+);
+
+// Build only once the single-instance lock is held: a launch that lost it exits at once, and exiting
+// while the worker is still loading crashes inside Node. Must not yield, or Chromium blocks first.
+export const layerWaylandOutputWatch = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { linux } = yield* DesktopPreReadyElectronOptions;
+    if (
+      linux !== null &&
+      readCommandLineSwitchValue(Electron.app.commandLine, "ozone-platform") === "wayland"
+    ) {
+      watchForWaylandWithoutOutputs(linux.isDevelopment);
+    }
+  }),
 );

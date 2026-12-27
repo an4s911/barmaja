@@ -92,6 +92,7 @@
     "./workspaceFolders": "./src/workspaceFolders.ts",
     "./worktreeMcp": "./src/worktreeMcp.ts",
     "./worktreeSetup": "./src/worktreeSetup.ts",
+    "./wrapped": "./src/wrapped.ts",
     "./changeReview": "./src/changeReview.ts"
   },
   "dependencies": {
