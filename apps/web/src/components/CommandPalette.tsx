@@ -881,6 +881,7 @@ function OpenCommandPaletteDialog(props: {
   );
   const isRemoteProjectCloneFlow = addProjectCloneFlow !== null;
   const isRemoteProjectRepositoryStep = addProjectCloneFlow?.step === "repository";
+  const isCloneStarting = addProjectCloneFlow?.step === "confirm" && isRemoteProjectCloning;
   const pinnedCloneDirectoryName =
     addProjectCloneFlow?.step === "confirm"
       ? getCloneDirectoryLeafName(
@@ -2814,6 +2815,8 @@ function OpenCommandPaletteDialog(props: {
     const paletteAtStart = useCommandPaletteStore.getState();
     const flowGeneration = cloneLookupGeneration.current;
     using projectOpen = captureProjectOpen();
+    browseNavigation.invalidate();
+    setPendingBrowseItemValue(null);
     setIsRemoteProjectCloning(true);
     const startResult = await startProjectClone({
       environmentId: addProjectCloneFlow.environmentId,
@@ -2877,6 +2880,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const browseTo = async (name: string): Promise<void> => {
+    if (isCloneStarting) return;
     const nextQuery = pinnedCloneDirectoryName
       ? getCloneDestinationBrowsePath({
           browseDirectoryPath: browsePath.directoryPath,
@@ -2898,6 +2902,7 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const browseUp = async (): Promise<void> => {
+    if (isCloneStarting) return;
     const parentPath = browsePath.parentPath;
     if (parentPath === null) {
       return;
@@ -2933,9 +2938,11 @@ function OpenCommandPaletteDialog(props: {
     },
     messages,
   );
-  const cloneDestinationBrowseGroups = browseGroups.map((group) =>
-    group.value === "directories" ? { ...group, label: gt`Select where to clone` } : group,
-  );
+  const cloneDestinationBrowseGroups = browseGroups.map((group) => ({
+    ...group,
+    ...(group.value === "directories" ? { label: gt`Select where to clone` } : {}),
+    items: isCloneStarting ? group.items.map((item) => ({ ...item, disabled: true })) : group.items,
+  }));
 
   const newProjectsRoot = newProjectFlow ? newProjectsRootFor(newProjectFlow.environmentId) : null;
   const newProjectPathPreview =
@@ -3220,8 +3227,11 @@ function OpenCommandPaletteDialog(props: {
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     const highlightedItemValue = highlight.getState().value;
-    if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) {
-      // Confirming an IME candidate must not submit a path or select a row.
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === "Enter" && (event.repeat || composing)) {
+      // Confirming an IME candidate must not submit a path or select a row, and a held Enter must
+      // not accept the next step, such as the proposed clone destination.
+      if (!composing) event.preventDefault();
       (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       return;
     }
@@ -3314,12 +3324,6 @@ function OpenCommandPaletteDialog(props: {
       } else {
         void submitBrowseFolder(resolvedAddProjectPath);
       }
-      return;
-    }
-
-    if (event.shiftKey && (event.key === "Home" || event.key === "End")) {
-      // Base UI's list navigation would cancel these; they extend the text selection.
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       return;
     }
 
@@ -3641,7 +3645,7 @@ function OpenCommandPaletteDialog(props: {
 
   const footerTrailing = canOpenProjectFromFileManager ? (
     <CommandFooterAction
-      disabled={isPickingProjectFolder || workspaceFolderPending}
+      disabled={isPickingProjectFolder || workspaceFolderPending || isCloneStarting}
       onClick={() => {
         void handleOpenProjectFromFileManager();
       }}
@@ -3680,6 +3684,7 @@ function OpenCommandPaletteDialog(props: {
                   })
                 : undefined,
         placeholder: inputPlaceholder,
+        readOnly: isCloneStarting,
         "aria-describedby": inputAccessory ? submitButtonId : undefined,
         ...(isBrowsing ? { dir: "ltr" } : {}),
         ...(isSubmenu
