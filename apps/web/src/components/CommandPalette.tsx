@@ -97,7 +97,6 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
-import { useChangeReviewEnabled } from "./changeReview/useChangeReviewEnabled";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -120,6 +119,7 @@ import { useStore } from "zustand";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
+import { useChangeReviewEnabled } from "./changeReview/useChangeReviewEnabled";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -544,6 +544,7 @@ function OpenCommandPaletteDialog(props: {
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
+  const changeReviewEnabled = useChangeReviewEnabled(activeThread?.environmentId ?? null);
   const paletteRouteTarget = useThreadRouteTarget();
   const projects = useProjects();
   const issuesPanelEnvironmentId =
@@ -618,7 +619,6 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadHasSubagents = useThreadHasSubagents(
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
-  const changeReviewEnabled = useChangeReviewEnabled(activeThread?.environmentId ?? null);
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,

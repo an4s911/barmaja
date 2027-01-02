@@ -5231,6 +5231,8 @@ export default function ChatView(props: ChatViewProps) {
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
           filesAvailable={activeProject !== null}
+          review={review}
+          projectId={activeThread.projectId}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
@@ -5238,8 +5240,6 @@ export default function ChatView(props: ChatViewProps) {
           subagentsStatus={subagentsTabStatus}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
-          review={review}
-          projectId={activeThread.projectId}
         >
           {rightPanelContent}
         </ChatRightPanel>

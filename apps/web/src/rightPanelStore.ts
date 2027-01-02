@@ -28,9 +28,9 @@ const RIGHT_PANEL_KINDS = [
   "device",
   "terminal",
   "pull-request",
+  "change-review",
   "pull-requests",
   "subagents",
-  "change-review",
   "issue",
   "thread",
   "linked-thread",
@@ -61,6 +61,7 @@ export type RightPanelSurface =
       activeTerminalId: string;
       splitDirection?: "horizontal" | "vertical";
     }
+  | { id: "change-review"; kind: "change-review" }
   | { id: "diff"; kind: "diff" }
   | {
       id: "files";
@@ -95,7 +96,6 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
-  | { id: "change-review"; kind: "change-review" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.

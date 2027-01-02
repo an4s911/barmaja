@@ -477,9 +477,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 ref={zoomableImageRef}
                 key={`${index}:${item.src}`}
                 src={item.src}
+                decoration={item.decoration}
                 name={item.name}
                 mimeType={itemMimeType(item)}
-                decoration={item.decoration}
                 onError={() => {
                   if (item.src !== null) void onImageError(item.src);
                 }}

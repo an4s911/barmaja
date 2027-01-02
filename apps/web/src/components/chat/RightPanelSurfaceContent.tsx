@@ -33,6 +33,7 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
+import { ReviewSurface } from "../changeReview/ReviewSurface";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKeptDocuments.logic";
 import {
@@ -40,7 +41,6 @@ import {
   loadPullRequestDetailPanel,
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
-import { ReviewSurface } from "../changeReview/ReviewSurface";
 
 const PreviewPanel = lazyPanel(async () => ({
   default: (await import("../preview/PreviewPanel")).PreviewPanel,

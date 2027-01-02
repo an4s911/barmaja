@@ -27,8 +27,8 @@ import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentQueryAtomFamily,
-  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
+  createEnvironmentRpcQueryAtomFamily,
   type QueryAnswerHandler,
 } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -405,6 +405,29 @@ export function createReviewEnvironmentAtoms<R, E>(
     });
   };
   return {
+    branchCommits: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:review:branch-commits",
+      tag: WS_METHODS.reviewGetBranchCommits,
+      staleTimeMs: 5_000,
+    }),
+    diffPreview,
+    /**
+     * Call before refreshing a preview for a user Refresh: once it settles, its loaded patches
+     * re-read even if unchanged.
+     */
+    markDiffPreviewUserRefresh: (
+      registry: AtomRegistry.AtomRegistry,
+      target: Parameters<typeof diffPreview>[0],
+    ) => registry.update(userRefreshes(previewKey(target)), (count) => count + 1),
+    diffFilePatch: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:review:diff-file-patch",
+      staleTimeMs: 5 * 60_000,
+      refreshTrigger: ({ environmentId, input }, patch) =>
+        input.preview === undefined
+          ? undefined
+          : previewRevision({ environmentId, input: input.preview }, input.request.file, patch),
+      execute: (input: ReviewFilePatchInput) => requestPatch(input.request, input.preview),
+    }),
     // Barmaja: a project's change review, pushed by the server as its sources and reviews change.
     changeReviewProject: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:review:change-review-project",
@@ -447,29 +470,6 @@ export function createReviewEnvironmentAtoms<R, E>(
     changeReviewRemovePullRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:review:change-review-remove-pull-request",
       tag: WS_METHODS.changeReviewRemovePullRequest,
-    }),
-    branchCommits: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:review:branch-commits",
-      tag: WS_METHODS.reviewGetBranchCommits,
-      staleTimeMs: 5_000,
-    }),
-    diffPreview,
-    /**
-     * Call before refreshing a preview for a user Refresh: once it settles, its loaded patches
-     * re-read even if unchanged.
-     */
-    markDiffPreviewUserRefresh: (
-      registry: AtomRegistry.AtomRegistry,
-      target: Parameters<typeof diffPreview>[0],
-    ) => registry.update(userRefreshes(previewKey(target)), (count) => count + 1),
-    diffFilePatch: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:review:diff-file-patch",
-      staleTimeMs: 5 * 60_000,
-      refreshTrigger: ({ environmentId, input }, patch) =>
-        input.preview === undefined
-          ? undefined
-          : previewRevision({ environmentId, input: input.preview }, input.request.file, patch),
-      execute: (input: ReviewFilePatchInput) => requestPatch(input.request, input.preview),
     }),
     diffFileContents: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:review:diff-file-contents",

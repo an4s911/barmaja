@@ -203,10 +203,10 @@ import {
 import { resolveFilterOptions } from "./pullRequestListOptions";
 import { PullRequestGuideTab } from "./PullRequestGuideTab";
 import { guideRunKey, useGuideRunStore } from "./guide/guideRunStore";
+import { ReviewDetailButton } from "../changeReview/ChangeReviewPullRequestButton";
 import { useReviewGuideWriter } from "./guide/useReviewGuideWriter";
 
 import { changeRequestTermKind, type ChangeRequestTermKind } from "./changeRequestTerm";
-import { ReviewDetailButton } from "../changeReview/ChangeReviewPullRequestButton";
 
 const actionFailureLabels = (
   term: ChangeRequestTermKind,

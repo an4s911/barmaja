@@ -26,6 +26,7 @@ import { barmajaSettings } from "./barmajaSettings";
 export type SettingsPath =
   | "/settings/projects"
   | "/settings/general"
+  | "/settings/barmaja"
   | "/settings/diagnostics"
   | "/settings/voice"
   | "/settings/appearance"
@@ -47,7 +48,6 @@ export type SettingsPath =
   | "/settings/maintenance"
   | "/settings/labs"
   | "/settings/about"
-  | "/settings/barmaja"
   | "/settings/archived";
 
 export type SettingsSearchScope =
@@ -117,6 +117,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
+  "/settings/barmaja": msg("Barmaja"),
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
@@ -140,7 +141,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/archived": msg({
     context: "noun, settings page of archived threads",
   })`Archive`,
-  "/settings/barmaja": msg("Barmaja"),
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
@@ -2134,11 +2134,11 @@ const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
   "/settings/appearance",
+  "/settings/threads",
   "/settings/source-control",
   "/settings/connections",
   "/settings/labs",
   ...RENAMED_SETTINGS_PATHS.keys(),
-  "/settings/threads",
 ]);
 // Section anchors that moved but are not search results themselves.
 const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([

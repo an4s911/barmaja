@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import {
   AssetSourceControlMediaUrlValidationError,
   type AssetCreateUrlResult,
@@ -46,7 +45,7 @@ export interface ExpandedImageItem {
   srcFragment?: string;
   actionsSource?: MediaActionSource;
   /** Barmaja: drawn over the image at its shown size, such as change review's red marker. */
-  decoration?: ReactNode;
+  decoration?: React.ReactNode;
 }
 
 export interface ExpandedImagePreview {

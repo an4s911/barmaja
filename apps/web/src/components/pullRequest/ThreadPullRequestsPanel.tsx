@@ -79,6 +79,7 @@ import {
   PullRequestReviewDecisionGlyph,
   pullRequestChecksStatePresentation,
 } from "./pullRequestPresentation";
+import { ReviewRowButton, ReviewRows } from "../changeReview/ChangeReviewPullRequestButton";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { linkedPullRequestRowDetails, pullRequestQuickActions } from "./pullRequestList.logic";
 import {
@@ -89,7 +90,6 @@ import {
 
 import { changeRequestTermKind } from "./changeRequestTerm";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { ReviewRowButton, ReviewRows } from "../changeReview/ChangeReviewPullRequestButton";
 
 const SOURCE_LABELS: Record<ThreadPullRequestLink["source"], string | Msg> = {
   manual: msg("Linked by you"),
